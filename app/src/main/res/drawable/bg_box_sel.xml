@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 选中方框：取自 Galaxy 的 Radio-buttons/Na3ar-17_fast-turtle-85（#2D3750 底 + #435DD8 边框） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#2D3750" />
+    <corners android:radius="10dp" />
+    <stroke
+        android:width="2dp"
+        android:color="#435DD8" />
+</shape>
