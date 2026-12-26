@@ -3,10 +3,13 @@ package com.bxdownload.compose
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,14 +19,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bxdownload.engine.DouyinParser
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +40,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 
-/** 抖音解析结果卡片：解析中 / 失败重试 / 解析成功（封面 + 标题作者 + 预览 + 下载）。 */
+/**
+ * 抖音解析结果卡片：
+ * - 短视频：解析中 / 失败重试 / 点击封面即可预览 + 下方「下载视频」；
+ * - 图集：双列图片列表，每张可点击预览、单独下载、左上角多选，底部「下载所选 / 全部下载」。
+ */
 @Composable
 fun DouyinResultCard(
     loading: Boolean,
@@ -40,8 +52,10 @@ fun DouyinResultCard(
     error: String,
     url: String,
     onRetry: () -> Unit,
-    onPreview: () -> Unit,
-    onDownload: () -> Unit,
+    onPreviewVideo: () -> Unit,
+    onPreviewImage: (Int) -> Unit,
+    onDownloadVideo: () -> Unit,
+    onDownloadImages: (List<Int>) -> Unit,
 ) {
     BxCard(
         modifier = Modifier
@@ -49,7 +63,21 @@ fun DouyinResultCard(
             .padding(top = 12.dp),
     ) {
         when {
-            item != null -> DouyinItemContent(item, onPreview = onPreview, onDownload = onDownload)
+            item != null -> {
+                if (item.gallery) {
+                    DouyinGalleryContent(
+                        item = item,
+                        onPreviewImage = onPreviewImage,
+                        onDownloadImages = onDownloadImages,
+                    )
+                } else {
+                    DouyinVideoContent(
+                        item = item,
+                        onPreview = onPreviewVideo,
+                        onDownload = onDownloadVideo,
+                    )
+                }
+            }
             loading -> Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -73,7 +101,7 @@ fun DouyinResultCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Tx(text = "正在解析抖音链接…", color = BxColors.text, size = 15, bold = true)
                         Tx(
-                            text = "自动识别短视频 / 图集，解析完成后可直接预览和下载",
+                            text = "自动识别短视频 / 图集，解析完成后可在下方预览和下载",
                             color = BxColors.hint,
                             size = 12,
                             lineSpacingSp = 2,
@@ -122,8 +150,9 @@ fun DouyinResultCard(
     }
 }
 
+/** 视频结果：封面可点击预览（带播放标识），底部只保留下载按钮。 */
 @Composable
-private fun DouyinItemContent(
+private fun DouyinVideoContent(
     item: DouyinParser.Item,
     onPreview: () -> Unit,
     onDownload: () -> Unit,
@@ -133,7 +162,12 @@ private fun DouyinItemContent(
             .fillMaxWidth()
             .padding(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pressClickable { onPreview() },
+            verticalAlignment = Alignment.Top,
+        ) {
             Box(
                 modifier = Modifier
                     .width(106.dp)
@@ -148,6 +182,17 @@ private fun DouyinItemContent(
                         contentScale = ContentScale.Crop,
                     )
                 }
+                // 中央播放标识，提示点击可预览
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0x99000000)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Tx(text = "▶", color = Color.White, size = 15, bold = true, maxLines = 1)
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -156,13 +201,14 @@ private fun DouyinItemContent(
                         .background(Color(0x99000000))
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
-                    val badge = if (item.gallery) {
-                        "图集 ${item.images.size} 张"
-                    } else {
-                        val dur = fmtDouyinDuration(item.durationMs)
-                        if (dur.isEmpty()) "视频" else "视频 $dur"
-                    }
-                    Tx(text = badge, color = Color.White, size = 10, bold = true, maxLines = 1)
+                    val dur = fmtDouyinDuration(item.durationMs)
+                    Tx(
+                        text = if (dur.isEmpty()) "视频" else "视频 $dur",
+                        color = Color.White,
+                        size = 10,
+                        bold = true,
+                        maxLines = 1,
+                    )
                 }
             }
             Spacer(Modifier.width(12.dp))
@@ -174,22 +220,7 @@ private fun DouyinItemContent(
                             .background(BxColors.primary.copy(alpha = 0.16f))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     ) {
-                        Tx(
-                            text = if (item.gallery) "抖音 · 图集" else "抖音 · 短视频",
-                            color = BxColors.primary,
-                            size = 10,
-                            bold = true,
-                            maxLines = 1,
-                        )
-                    }
-                    if (item.gallery && item.images.isNotEmpty()) {
-                        Tx(
-                            text = "已自动解析",
-                            color = BxColors.hint,
-                            size = 10,
-                            maxLines = 1,
-                            modifier = Modifier.padding(start = 6.dp),
-                        )
+                        Tx(text = "抖音 · 短视频", color = BxColors.primary, size = 10, bold = true, maxLines = 1)
                     }
                 }
                 Tx(
@@ -198,7 +229,7 @@ private fun DouyinItemContent(
                     size = 15,
                     bold = true,
                     maxLines = 3,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 7.dp),
                 )
                 Tx(
@@ -206,15 +237,11 @@ private fun DouyinItemContent(
                     color = BxColors.text2,
                     size = 12,
                     maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 7.dp),
                 )
                 Tx(
-                    text = if (item.gallery) {
-                        "共 ${item.images.size} 张原图，可左右滑动预览后全部下载"
-                    } else {
-                        "无水印 1080p 视频，可先预览再下载"
-                    },
+                    text = "点击封面即可预览视频，无水印 1080p",
                     color = BxColors.hint,
                     size = 11,
                     lineSpacingSp = 2,
@@ -223,26 +250,232 @@ private fun DouyinItemContent(
             }
         }
         Spacer(Modifier.height(13.dp))
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BxOutlineButton(
-                text = "预览",
+        BxPrimaryButton(
+            text = "下载视频",
+            modifier = Modifier.fillMaxWidth(),
+            height = 42.dp,
+            paddingH = 0.dp,
+            fontSize = 14,
+            onClick = onDownload,
+        )
+    }
+}
+
+/** 图集结果：双列图片列表 + 每张单独下载 / 左上角多选 / 下载所选 / 全部下载。 */
+@Composable
+private fun DouyinGalleryContent(
+    item: DouyinParser.Item,
+    onPreviewImage: (Int) -> Unit,
+    onDownloadImages: (List<Int>) -> Unit,
+) {
+    val images = item.images
+    val count = images.size
+    var selected by remember(item) { mutableStateOf(setOf<Int>()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(BxColors.primary.copy(alpha = 0.16f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Tx(text = "抖音 · 图集", color = BxColors.primary, size = 10, bold = true, maxLines = 1)
+            }
+            Spacer(Modifier.width(8.dp))
+            Tx(text = "共 $count 张原图", color = BxColors.hint, size = 11, maxLines = 1)
+        }
+        Tx(
+            text = item.title,
+            color = BxColors.text,
+            size = 15,
+            bold = true,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 7.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tx(
+                text = "作者：" + item.author,
+                color = BxColors.text2,
+                size = 12,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
-                tint = BxColors.text,
+            )
+            val allSelected = count > 0 && selected.size == count
+            Tx(
+                text = if (allSelected) "取消全选" else "全选",
+                color = BxColors.primary,
+                size = 12,
                 bold = true,
-                fontSize = 14,
+                maxLines = 1,
+                modifier = Modifier.pressClickable {
+                    selected = if (allSelected) emptySet() else (0 until count).toSet()
+                }.padding(horizontal = 4.dp, vertical = 3.dp),
+            )
+        }
+        Tx(
+            text = "点击图片可预览，左上角勾选多张，右下角「下载」保存单张",
+            color = BxColors.hint,
+            size = 11,
+            lineSpacingSp = 2,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        Spacer(Modifier.height(11.dp))
+
+        // 双列：每行两张
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            var rowStart = 0
+            while (rowStart < count) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    for (col in 0..1) {
+                        val idx = rowStart + col
+                        if (idx < count) {
+                            val isSel = idx in selected
+                            DouyinGridCell(
+                                index = idx,
+                                url = images[idx],
+                                selected = isSel,
+                                modifier = Modifier.weight(1f),
+                                onToggle = {
+                                    selected = if (isSel) selected - idx else selected + idx
+                                },
+                                onPreview = { onPreviewImage(idx) },
+                                onDownload = { onDownloadImages(listOf(idx)) },
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                rowStart += 2
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        val chosen = selected.sorted()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BxOutlineButton(
+                text = if (chosen.isEmpty()) "下载所选" else "下载所选 (${chosen.size})",
+                modifier = Modifier.weight(1f),
+                tint = if (chosen.isEmpty()) BxColors.hint else BxColors.text,
+                bold = true,
+                fontSize = 13,
                 height = 42.dp,
                 paddingH = 0.dp,
-                onClick = onPreview,
+                enabled = chosen.isNotEmpty(),
+                onClick = { if (chosen.isNotEmpty()) onDownloadImages(chosen) },
             )
             Spacer(Modifier.width(10.dp))
             BxPrimaryButton(
-                text = if (item.gallery) "下载全部 ${item.images.size} 张" else "下载视频",
-                modifier = Modifier.weight(1.6f),
+                text = "全部下载 $count 张",
+                modifier = Modifier.weight(1.35f),
                 height = 42.dp,
                 paddingH = 0.dp,
-                fontSize = 14,
-                onClick = onDownload,
+                fontSize = 13,
+                onClick = { onDownloadImages((0 until count).toList()) },
             )
+        }
+    }
+}
+
+/** 图集双列中的单张图片格子：点击图片预览、左上角勾选、右下角单独下载。 */
+@Composable
+private fun DouyinGridCell(
+    index: Int,
+    url: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit,
+    onPreview: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .aspectRatio(0.78f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(BxColors.surface2)
+            .pressClickable { onPreview() },
+    ) {
+        RemoteBitmapImage(
+            url = url,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+        )
+        // 底部渐变，托住下载按钮
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))),
+                ),
+        )
+        // 左上角选择框（热区 38dp 方便点击）
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .size(38.dp)
+                .pressClickable { onToggle() },
+            contentAlignment = Alignment.Center,
+        ) {
+            val circle = RoundedCornerShape(999.dp)
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(circle)
+                    .background(if (selected) BxColors.primary else Color(0x66000000))
+                    .then(
+                        if (selected) Modifier
+                        else Modifier.border(1.5.dp, Color.White.copy(alpha = 0.88f), circle),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Tx(text = "✓", color = Color.White, size = 13, bold = true, maxLines = 1)
+                }
+            }
+        }
+        // 右上角序号
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0x99000000))
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+        ) {
+            Tx(text = "${index + 1}", color = Color.White, size = 10, bold = true, maxLines = 1)
+        }
+        // 右下角单张下载
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xE63482FF))
+                .pressClickable { onDownload() }
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        ) {
+            Tx(text = "下载", color = Color.White, size = 11, bold = true, maxLines = 1)
         }
     }
 }

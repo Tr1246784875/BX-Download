@@ -45,6 +45,7 @@ class DouyinPreviewActivity : ComponentActivity() {
         const val EXTRA_VIDEO = "dy_preview_video"
         const val EXTRA_COVER = "dy_preview_cover"
         const val EXTRA_IMAGES = "dy_preview_images"
+        const val EXTRA_INDEX = "dy_preview_index"
 
         const val TYPE_VIDEO = "video"
         const val TYPE_GALLERY = "gallery"
@@ -64,6 +65,7 @@ class DouyinPreviewActivity : ComponentActivity() {
         val video = intent.getStringExtra(EXTRA_VIDEO).orEmpty()
         val cover = intent.getStringExtra(EXTRA_COVER).orEmpty()
         val images = intent.getStringArrayListExtra(EXTRA_IMAGES) ?: ArrayList()
+        val startIndex = intent.getIntExtra(EXTRA_INDEX, 0)
         if (type == TYPE_VIDEO && video.isBlank()) {
             finish()
             return
@@ -79,6 +81,7 @@ class DouyinPreviewActivity : ComponentActivity() {
                 videoUrl = video,
                 coverUrl = cover,
                 images = images,
+                startIndex = startIndex,
                 onBack = { finish() },
             )
         }
@@ -93,11 +96,12 @@ private fun DouyinPreviewScreen(
     videoUrl: String,
     coverUrl: String,
     images: List<String>,
+    startIndex: Int,
     onBack: () -> Unit,
 ) {
     BackHandler { onBack() }
     val html = if (type == DouyinPreviewActivity.TYPE_GALLERY) {
-        buildGalleryHtml(images)
+        buildGalleryHtml(images, startIndex.coerceIn(0, (images.size - 1).coerceAtLeast(0)))
     } else {
         buildVideoHtml(videoUrl, coverUrl)
     }
@@ -209,8 +213,9 @@ video{width:100%;height:100%;object-fit:contain;background:#000;outline:none;}
 </body></html>"""
 }
 
-private fun buildGalleryHtml(images: List<String>): String {
+private fun buildGalleryHtml(images: List<String>, initialIndex: Int = 0): String {
     val n = images.size
+    val init = initialIndex.coerceIn(0, (n - 1).coerceAtLeast(0))
     val slides = StringBuilder()
     for ((i, u) in images.withIndex()) {
         slides.append("<div class=\"slide\"><img alt=\"图片 ")
@@ -235,23 +240,29 @@ html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden;}
   pointer-events:none;z-index:10;letter-spacing:.5px;}
 </style></head><body>
 <div id="pager">$slides</div>
-<div id="counter">1 / $n</div>
+<div id="counter">${init + 1} / $n</div>
 <script>
 (function(){
   var p=document.getElementById('pager');
   var c=document.getElementById('counter');
-  var n=$n, t=null;
+  var n=$n, cur=$init, t=null;
   function upd(){
     var i=Math.round(p.scrollLeft/Math.max(1,window.innerWidth));
     if(i<0)i=0; if(i>n-1)i=n-1;
+    cur=i;
     c.textContent=(i+1)+' / '+n;
+  }
+  function jump(){
+    var w=window.innerWidth;
+    if(w>0) p.scrollLeft=cur*w;
+    c.textContent=(cur+1)+' / '+n;
   }
   p.addEventListener('scroll',function(){
     if(t)clearTimeout(t);
     t=setTimeout(upd,50);
   },{passive:true});
-  window.addEventListener('resize',function(){ p.scrollLeft=0; upd(); });
-  upd();
+  window.addEventListener('resize',jump);
+  requestAnimationFrame(function(){ requestAnimationFrame(jump); });
 })();
 </script>
 </body></html>"""

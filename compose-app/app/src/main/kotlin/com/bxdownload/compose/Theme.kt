@@ -242,19 +242,26 @@ fun BxPrimaryButton(
     paddingH: Dp = 18.dp,
     corner: Dp = 16.dp,
     fontSize: Int = 14,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(corner)
     Box(
         modifier = modifier
             .height(height)
-            .pressClickable(onClick = onClick)
+            .pressClickable(enabled = enabled, onClick = onClick)
             .clip(shape)
-            .background(BxColors.primary)
+            .background(if (enabled) BxColors.primary else BxColors.primary.copy(alpha = 0.32f))
             .padding(horizontal = paddingH),
         contentAlignment = Alignment.Center,
     ) {
-        Tx(text = text, color = Color.White, size = fontSize, bold = true, maxLines = 1)
+        Tx(
+            text = text,
+            color = Color.White.copy(alpha = if (enabled) 1f else 0.55f),
+            size = fontSize,
+            bold = true,
+            maxLines = 1,
+        )
     }
 }
 

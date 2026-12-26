@@ -215,6 +215,28 @@ object BxBridge {
         }
     }
 
+    /**
+     * 链接页粘贴按钮：用剪贴板最新内容替换输入框内容（不追加旧链接）。
+     * 返回 false 表示剪贴板为空。
+     */
+    fun pasteReplaceFromClipboard(ctx: Context): Boolean {
+        var s = readClipboard(ctx)
+        if (s.isEmpty()) return false
+        if (s.length > 8000) s = s.substring(0, 8000)
+        DraftState.clipboardChecked = true
+        val code = extractCode(s)
+        if (looksLikeLink(s)) {
+            DraftState.links = s
+            DraftState.code = code
+        } else if (code.isNotEmpty()) {
+            DraftState.code = code
+        } else {
+            DraftState.links = s
+            DraftState.code = ""
+        }
+        return true
+    }
+
     fun taskSourceShort(source: String?): String = when (source) {
         "quark" -> "夸克"
         "uc" -> "UC"

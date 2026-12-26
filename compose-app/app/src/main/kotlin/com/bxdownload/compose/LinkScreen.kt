@@ -36,7 +36,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** 链接页：问候时钟 + 粘贴链接卡片（直链下载 + 抖音自动解析预览下载）。 */
+/** 链接页：问候时钟 + 粘贴解析卡片（普通直链解析出结果后选择下载；抖音自动解析预览下载）。 */
 @Composable
 fun LinkScreen(
     scrollState: LazyListState,
@@ -56,6 +56,11 @@ fun LinkScreen(
     var dyItem by remember { mutableStateOf<DouyinParser.Item?>(null) }
     var dyError by remember { mutableStateOf("") }
     var dyJob by remember { mutableStateOf<Job?>(null) }
+
+    // ---------------- 普通链接解析结果状态 ----------------
+    var directLinks by remember { mutableStateOf<List<String>>(emptyList()) }
+    var directProblems by remember { mutableStateOf<List<String>>(emptyList()) }
+    var directSelected by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
     fun clearDouyin() {
         dyJob?.cancel()
@@ -92,16 +97,6 @@ fun LinkScreen(
         }
     }
 
-    // 输入框里的链接变化时自动识别抖音链接：命中就防抖解析，链接去掉就清空卡片
-    LaunchedEffect(DraftState.links) {
-        val url = DouyinParser.findDouyinUrl(DraftState.links)
-        if (url.isEmpty()) {
-            if (dyUrl.isNotEmpty() || dyItem != null || dyError.isNotEmpty() || dyLoading) clearDouyin()
-        } else if (url != dyUrl || (dyItem == null && dyError.isEmpty() && !dyLoading)) {
-            parseDouyin(url, 450L)
-        }
-    }
-
     fun hideKeyboardAndFocus() {
         try {
             keyboard?.hide()
@@ -110,7 +105,8 @@ fun LinkScreen(
         }
     }
 
-    fun previewDouyin() {
+    /** 打开抖音作品预览页；图集传 index 表示从点击的那张开始看。 */
+    fun previewDouyin(index: Int = 0) {
         val item = dyItem ?: return
         val intent = Intent(context, DouyinPreviewActivity::class.java)
         intent.putExtra(
@@ -120,6 +116,10 @@ fun LinkScreen(
         intent.putExtra(DouyinPreviewActivity.EXTRA_TITLE, item.title)
         if (item.gallery) {
             intent.putStringArrayListExtra(DouyinPreviewActivity.EXTRA_IMAGES, ArrayList(item.images))
+            intent.putExtra(
+                DouyinPreviewActivity.EXTRA_INDEX,
+                index.coerceIn(0, (item.images.size - 1).coerceAtLeast(0)),
+            )
         } else {
             intent.putExtra(DouyinPreviewActivity.EXTRA_VIDEO, item.videoUrl)
             intent.putExtra(DouyinPreviewActivity.EXTRA_COVER, item.coverUrl)
@@ -131,72 +131,127 @@ fun LinkScreen(
         }
     }
 
-    fun downloadDouyin() {
+    /** 下载抖音短视频（无水印 1080p）。 */
+    fun downloadDouyinVideo() {
         val item = dyItem ?: return
+        val video = item.videoUrl
+        if (video.isBlank()) {
+            tip = "提示" to "没有可下载的视频地址，请重新解析。"
+            return
+        }
         val base = DouyinParser.safeName(item.title, "douyin")
-        if (!item.gallery) {
-            val video = item.videoUrl
-            if (video.isBlank()) {
-                tip = "提示" to "没有可下载的视频地址，请重新解析。"
-                return
-            }
-            settingsReq = DownloadSettingsRequest(
-                "抖音视频：${BxBridge.shorten(item.title, 80)}\n无水印 1080p，保存为 ${BxBridge.shorten(base, 40)}.mp4",
-                "direct",
-            ) { conns ->
-                BxBridge.manager(context).add(
-                    video,
+        settingsReq = DownloadSettingsRequest(
+            "抖音视频：${BxBridge.shorten(item.title, 80)}\n无水印 1080p，保存为 ${BxBridge.shorten(base, 40)}.mp4",
+            "direct",
+        ) { conns ->
+            BxBridge.manager(context).add(
+                video,
+                conns,
+                "",
+                DouyinParser.REFERER,
+                DouyinParser.UA,
+                "douyin",
+                "$base.mp4",
+            )
+            hideKeyboardAndFocus()
+            BxBridge.requestRuntimePermissions(context)
+            onTaskStarted()
+        }
+    }
+
+    /** 下载图集里指定的图片序号（单张 / 多选 / 全部都走这里；文件名保留原图序号）。 */
+    fun downloadDouyinImages(indices: List<Int>) {
+        val item = dyItem ?: return
+        val picked = indices.distinct().sorted().filter { it in item.images.indices }
+        if (picked.isEmpty()) {
+            tip = "提示" to "图集里没有可下载的图片，请重新解析。"
+            return
+        }
+        val base = DouyinParser.safeName(item.title, "douyin")
+        val digits = maxOf(2, item.images.size.toString().length)
+        val scopeText = when {
+            picked.size == item.images.size -> "全部 ${picked.size} 张原图"
+            picked.size == 1 -> "第 ${picked[0] + 1} 张原图"
+            else -> "已选 ${picked.size} 张原图"
+        }
+        val saveText = if (picked.size == 1) {
+            val num = String.format(Locale.US, "%0${digits}d", picked[0] + 1)
+            "保存为 ${BxBridge.shorten(base, 36)}_$num.${DouyinParser.imageExt(item.images[picked[0]])}"
+        } else {
+            "保存为 ${BxBridge.shorten(base, 36)}_01 ~ ${BxBridge.shorten(base, 36)}_${
+                String.format(Locale.US, "%0${digits}d", item.images.size)
+            }.webp（按原图序号）"
+        }
+        settingsReq = DownloadSettingsRequest(
+            "抖音图集：${BxBridge.shorten(item.title, 80)}\n$scopeText，$saveText",
+            "direct",
+        ) { conns ->
+            val manager = BxBridge.manager(context)
+            for (idx in picked) {
+                val url = item.images[idx]
+                val num = String.format(Locale.US, "%0${digits}d", idx + 1)
+                val name = "${base}_$num.${DouyinParser.imageExt(url)}"
+                manager.add(
+                    url,
                     conns,
                     "",
                     DouyinParser.REFERER,
                     DouyinParser.UA,
                     "douyin",
-                    "$base.mp4",
+                    name,
                 )
-                DraftState.links = ""
-                clearDouyin()
-                hideKeyboardAndFocus()
-                BxBridge.requestRuntimePermissions(context)
-                onTaskStarted()
             }
-        } else {
-            val urls = item.images.toList()
-            if (urls.isEmpty()) {
-                tip = "提示" to "图集里没有可下载的图片，请重新解析。"
-                return
-            }
-            val digits = maxOf(2, urls.size.toString().length)
-            settingsReq = DownloadSettingsRequest(
-                "抖音图集：${BxBridge.shorten(item.title, 80)}\n共 ${urls.size} 张原图，保存为 ${BxBridge.shorten(base, 36)}_01 ~ ${BxBridge.shorten(base, 36)}_${String.format(Locale.US, "%0${digits}d", urls.size)}.webp",
-                "direct",
-            ) { conns ->
-                val manager = BxBridge.manager(context)
-                for ((index, url) in urls.withIndex()) {
-                    val num = String.format(Locale.US, "%0${digits}d", index + 1)
-                    val name = "${base}_$num.${DouyinParser.imageExt(url)}"
-                    manager.add(
-                        url,
-                        conns,
-                        "",
-                        DouyinParser.REFERER,
-                        DouyinParser.UA,
-                        "douyin",
-                        name,
-                    )
-                }
-                DraftState.links = ""
-                clearDouyin()
-                hideKeyboardAndFocus()
-                BxBridge.requestRuntimePermissions(context)
-                onTaskStarted()
-            }
+            hideKeyboardAndFocus()
+            BxBridge.requestRuntimePermissions(context)
+            onTaskStarted()
         }
     }
 
-    /** 统一解析输入框链接并自动附加提取码；没有可用链接时弹提示并返回空列表。 */
-    fun resolveInput(): List<String>? {
-        var code = DraftState.code.trim()
+    /** 下载普通直链解析结果里的指定序号（单条 / 下载所选）。 */
+    fun doDirectDownload(indices: List<Int>) {
+        val urls = indices.distinct().sorted().mapNotNull { directLinks.getOrNull(it) }
+        if (urls.isEmpty()) return
+        val code = DraftState.code.trim()
+        val info = buildString {
+            if (urls.size == 1) {
+                append("链接：").append(BxBridge.shorten(urls[0], 120))
+            } else {
+                append("共 ").append(urls.size).append(" 条链接\n第一条：").append(BxBridge.shorten(urls[0], 100))
+            }
+            if (code.isNotEmpty()) append("\n提取码：").append(code).append("（已自动附加到链接）")
+        }
+        settingsReq = DownloadSettingsRequest(info, "direct") { conns ->
+            for (url in urls) BxBridge.manager(context).add(url, conns)
+            hideKeyboardAndFocus()
+            BxBridge.requestRuntimePermissions(context)
+            onTaskStarted()
+        }
+    }
+
+    /** 点「解析」：普通链接只把识别结果列到下方，等用户选择后再点下载；抖音链接则解析并展示结果卡片。 */
+    fun parseClick() {
         val text = DraftState.links
+        if (DouyinParser.containsDouyinLink(text)) {
+            // 抖音链接：清掉普通链接结果，重新解析并显示在下方（不自动下载）
+            directLinks = emptyList()
+            directProblems = emptyList()
+            directSelected = emptySet()
+            val url = DouyinParser.findDouyinUrl(text)
+            if (url.isEmpty()) {
+                tip = "提示" to "没有找到抖音链接，请粘贴抖音分享链接或整段分享文案。"
+                return
+            }
+            parseDouyin(url, 0L)
+            hideKeyboardAndFocus()
+            return
+        }
+        // 非抖音：先清空旧结果，再解析普通直链
+        directLinks = emptyList()
+        directProblems = emptyList()
+        directSelected = emptySet()
+        clearDouyin()
+
+        var code = DraftState.code.trim()
         if (code.isEmpty()) {
             val auto = BxBridge.extractCode(text)
             if (auto.isNotEmpty()) {
@@ -209,51 +264,31 @@ fun LinkScreen(
             val msg = if (res.problems.isNotEmpty()) BxBridge.joinLines(res.problems, 8)
             else "请先在上面的输入框里粘贴视频直链或下载链接（每行一个）。"
             tip = "提示" to msg
-            return null
+            return
         }
         if (code.isNotEmpty()) {
             for (i in res.links.indices) {
                 res.links[i] = LinkParser.attachCode(res.links[i], code)
             }
         }
-        return res.links
+        directLinks = res.links
+        directProblems = res.problems
+        directSelected = res.links.indices.toSet()
+        hideKeyboardAndFocus()
     }
 
-    fun startClick() {
-        // 输入的是抖音分享链接 / 短链：直接下载已解析好的作品（未解析好时先提示，不当作普通直链）
-        if (DouyinParser.containsDouyinLink(DraftState.links)) {
-            val item = dyItem
-            if (item != null && !dyLoading) {
-                downloadDouyin()
-            } else if (dyLoading) {
-                tip = "提示" to "抖音链接正在解析中，稍等片刻再点下载；解析完成后卡片上也会出现「预览」和下载按钮。"
-            } else {
-                val url = DouyinParser.findDouyinUrl(DraftState.links)
-                if (url.isNotEmpty()) {
-                    parseDouyin(url, 0L)
-                    tip = "提示" to "刚才的抖音链接没解析成功，已重新解析一次。若仍失败，请确认作品未删除且不是私密作品。"
-                }
-            }
-            return
+    /** 输入框里的链接变化时：清空旧的普通解析结果；抖音链接自动防抖解析，去掉抖音链接就清空卡片。 */
+    LaunchedEffect(DraftState.links) {
+        if (directLinks.isNotEmpty() || directProblems.isNotEmpty() || directSelected.isNotEmpty()) {
+            directLinks = emptyList()
+            directProblems = emptyList()
+            directSelected = emptySet()
         }
-        val links = resolveInput() ?: return
-        val code = DraftState.code.trim()
-        val first = links[0]
-        val info = buildString {
-            if (links.size == 1) {
-                append("链接：").append(BxBridge.shorten(first, 120))
-            } else {
-                append("共 ").append(links.size).append(" 条链接\n第一条：").append(BxBridge.shorten(first, 100))
-            }
-            if (code.isNotEmpty()) append("\n提取码：").append(code).append("（已自动附加到链接）")
-        }
-        settingsReq = DownloadSettingsRequest(info, "direct") { conns ->
-            for (url in links) BxBridge.manager(context).add(url, conns)
-            DraftState.links = ""
-            hideKeyboardAndFocus()
-            BxBridge.requestRuntimePermissions(context)
-            // 任务已加入，自动跳到「下载」页查看进度
-            onTaskStarted()
+        val url = DouyinParser.findDouyinUrl(DraftState.links)
+        if (url.isEmpty()) {
+            if (dyUrl.isNotEmpty() || dyItem != null || dyError.isNotEmpty() || dyLoading) clearDouyin()
+        } else if (url != dyUrl || (dyItem == null && dyError.isEmpty() && !dyLoading)) {
+            parseDouyin(url, 450L)
         }
     }
 
@@ -286,7 +321,14 @@ fun LinkScreen(
                         fontSize = 20,
                         height = 84.dp,
                         paddingH = 0.dp,
-                        onClick = { BxBridge.pasteFromClipboard(context, manual = true) },
+                        onClick = {
+                            // 粘贴新链接时直接替换掉输入框里的旧链接，不再追加
+                            if (!BxBridge.pasteReplaceFromClipboard(context)) {
+                                tip = "提示" to "剪贴板里没有可粘贴的内容，请先复制链接。"
+                            } else {
+                                hideKeyboardAndFocus()
+                            }
+                        },
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -302,19 +344,35 @@ fun LinkScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     BxPrimaryButton(
-                        text = "▶ 解析下载",
+                        text = "解析",
                         modifier = Modifier.weight(1.5f),
                         height = 50.dp,
                         paddingH = 0.dp,
                         corner = 16.dp,
                         fontSize = 16,
-                        onClick = { startClick() },
+                        onClick = { parseClick() },
                     )
                 }
             }
         }
 
-        // 抖音自动解析结果卡片（解析中 / 失败 / 封面+标题+预览+下载）
+        // 普通链接解析结果卡片（在输入框下方，勾选后再点下载）
+        if (directLinks.isNotEmpty()) {
+            DirectResultCard(
+                links = directLinks,
+                problems = directProblems,
+                selected = directSelected,
+                onToggle = { i ->
+                    directSelected = if (i in directSelected) directSelected - i else directSelected + i
+                },
+                onSelectAll = { directSelected = directLinks.indices.toSet() },
+                onClearSelection = { directSelected = emptySet() },
+                onDownloadOne = { i -> doDirectDownload(listOf(i)) },
+                onDownloadSelected = { doDirectDownload(directSelected.sorted()) },
+            )
+        }
+
+        // 抖音解析结果卡片（解析中 / 失败 / 视频点击封面预览 / 图集双列）
         if (dyUrl.isNotBlank() || dyLoading || dyItem != null || dyError.isNotBlank()) {
             DouyinResultCard(
                 loading = dyLoading,
@@ -325,8 +383,10 @@ fun LinkScreen(
                     val u = DouyinParser.findDouyinUrl(DraftState.links)
                     if (u.isNotEmpty()) parseDouyin(u, 0L)
                 },
-                onPreview = { previewDouyin() },
-                onDownload = { downloadDouyin() },
+                onPreviewVideo = { previewDouyin(0) },
+                onPreviewImage = { idx -> previewDouyin(idx) },
+                onDownloadVideo = { downloadDouyinVideo() },
+                onDownloadImages = { list -> downloadDouyinImages(list) },
             )
         }
 
@@ -338,7 +398,7 @@ fun LinkScreen(
             Column(modifier = Modifier.padding(14.dp)) {
                 Tx(text = "支持 http / https 直链、thunder:// 专用链与抖音分享链接", color = BxColors.text2, size = 13, bold = true)
                 Tx(
-                    text = "· 粘贴抖音分享链接或整段文案会自动解析：短视频可预览并下载无水印 1080p 视频，图集可滑动预览并一键下载全部原图\n· 抖音链接在输入框里，点「解析下载」或卡片上的按钮即可；下载任务与实时进度在底部「下载」页查看\n· 网盘文件先到「网盘」页登录后浏览，点文件即可加入下载\n· 解析下载后会自动跳到「下载」页查看进度",
+                    text = "· 点「📋」粘贴时，会用剪贴板里的新链接直接替换输入框里的旧链接\n· 点「解析」后结果会显示在下方：直链可勾选后点「下载所选」或单条「下载」；抖音视频点击封面即可预览、点「下载视频」下载，图集以双列展示，可单张下载、勾选多张或全部下载\n· 下载任务与实时进度在底部「下载」页查看；网盘文件先到「网盘」页登录后浏览",
                     color = BxColors.hint,
                     size = 12,
                     lineSpacingSp = 3,
