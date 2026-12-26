@@ -4,6 +4,7 @@ import android.graphics.Color as AColor
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.AudioAttributes
+import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.view.Surface
@@ -40,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,16 +59,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.bxdownload.video.HttpRangeReader
 import com.bxdownload.video.VideoProxyServer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
  * 在线视频播放页：系统 MediaPlayer 解码 + TextureView 渲染 + 自绘播放控制条。
  *
- * v6.11.1 起改用 TextureView（普通 View 纹理，不再用 SurfaceView 独立图层），避免部分机型上
- * SurfaceView 在 Compose 里被窗口背景盖住导致只有黑屏/一直加载的问题。
- * 真正的视频流由 VideoProxyServer 在本机 127.0.0.1 上代理（自动附带网盘 Cookie / Referer / UA，支持 Range 拖动）。
+ * v6.11.2 起 mp4 等普通视频不再让系统 MediaPlayer 去访问 http://127.0.0.1 本机代理（部分机型
+ * 系统 MediaPlayer 的原生 HTTP 栈连接本机地址后停在 prepareAsync 不回调，一直「加载中」），
+ * 改为 App 用 HttpRangeReader 直接请求上游，再通过 MediaDataSource.readAt() 把数据喂给 MediaPlayer。
+ * 只有 m3u8 播放列表才继续走本机 VideoProxyServer（需要改写子分片地址）。
+ *
+ * 画面用 TextureView（按视频比例居中缩放），避免 SurfaceView 在 Compose 里被窗口背景遮住导致黑屏。
  */
 class VideoPlayerActivity : ComponentActivity() {
     companion object {
@@ -99,22 +108,32 @@ class VideoPlayerActivity : ComponentActivity() {
             finish()
             return
         }
-        val local = try {
-            VideoProxyServer.register(
-                url,
-                intent.getStringExtra(EXTRA_COOKIE),
-                intent.getStringExtra(EXTRA_REFERER),
-                intent.getStringExtra(EXTRA_UA),
-                title,
-            )
-        } catch (e: Throwable) {
-            Toast.makeText(this, "无法打开视频：${e.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
-            finish()
-            return
+        val cookie = intent.getStringExtra(EXTRA_COOKIE).orEmpty()
+        val referer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
+        val ua = intent.getStringExtra(EXTRA_UA).orEmpty()
+        val useProxy = isPlaylistUrl(url)
+        var local = ""
+        if (useProxy) {
+            local = try {
+                VideoProxyServer.register(url, cookie, referer, ua, title)
+            } catch (e: Throwable) {
+                Toast.makeText(this, "无法打开视频：${e.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
+                finish()
+                return
+            }
+            localUrl = local
         }
-        localUrl = local
         setContent {
-            VideoPlayerScreen(localUrl = local, title = title, onBack = { finish() })
+            VideoPlayerScreen(
+                rawUrl = url,
+                localUrl = local,
+                useProxy = useProxy,
+                cookie = cookie,
+                referer = referer,
+                userAgent = ua,
+                title = title,
+                onBack = { finish() },
+            )
         }
     }
 
@@ -125,11 +144,30 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 }
 
+private fun isPlaylistUrl(url: String): Boolean {
+    val u = url.lowercase(Locale.ROOT)
+    val path = u.substringBefore('?').substringBefore('#')
+    return path.endsWith(".m3u8") || path.endsWith(".m3u")
+}
+
 @Composable
-private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Unit) {
+private fun VideoPlayerScreen(
+    rawUrl: String,
+    localUrl: String,
+    useProxy: Boolean,
+    cookie: String,
+    referer: String,
+    userAgent: String,
+    title: String,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var starting by remember { mutableStateOf(false) }
     var videoSurface by remember { mutableStateOf<Surface?>(null) }
     var textureRef by remember { mutableStateOf<TextureView?>(null) }
+    var loader by remember { mutableStateOf<HttpRangeReader?>(null) }
+    var dataSource by remember { mutableStateOf<MediaDataSource?>(null) }
     var prepared by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
@@ -141,6 +179,7 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsTick by remember { mutableIntStateOf(0) }
+    var loadDetail by remember { mutableStateOf("正在启动播放器…") }
 
     fun releasePlayer(savePosition: Boolean) {
         val mp = mediaPlayer
@@ -161,6 +200,17 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
             }
         }
         mediaPlayer = null
+        starting = false
+        try {
+            dataSource?.close()
+        } catch (_: Throwable) {
+        }
+        dataSource = null
+        try {
+            loader?.close()
+        } catch (_: Throwable) {
+        }
+        loader = null
         try {
             videoSurface?.release()
         } catch (_: Throwable) {
@@ -171,9 +221,9 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
         loading = false
     }
 
-    fun startPlayer(texture: TextureView) {
-        val st = texture.surfaceTexture ?: return
+    fun createPlayer(texture: TextureView, st: SurfaceTexture, reader: HttpRangeReader?) {
         if (mediaPlayer != null || errorMsg != null) return
+        starting = false
         try {
             if (videoW > 0 && videoH > 0) applyVideoAspect(texture, videoW, videoH)
             val surface = Surface(st)
@@ -185,7 +235,29 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                     .build(),
             )
-            mp.setDataSource(localUrl)
+            if (reader == null) {
+                mp.setDataSource(localUrl)
+            } else {
+                val ds = object : MediaDataSource() {
+                    override fun getSize(): Long = try {
+                        reader.size()
+                    } catch (e: Exception) {
+                        -1L
+                    }
+
+                    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int = try {
+                        reader.read(position, buffer, offset, size)
+                    } catch (e: Exception) {
+                        -1
+                    }
+
+                    override fun close() {
+                        reader.close()
+                    }
+                }
+                dataSource = ds
+                mp.setDataSource(ds)
+            }
             mp.setSurface(surface)
             mp.setOnVideoSizeChangedListener { _, width, height ->
                 videoW = width
@@ -218,11 +290,10 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
                 controlsTick++
             }
             mp.setOnErrorListener { _, what, extra ->
-                loading = false
-                prepared = false
-                playing = false
-                val detail = VideoProxyServer.lastError(localUrl)
-                errorMsg = playerErrorMessage(what, extra, detail)
+                val detail = if (useProxy) VideoProxyServer.lastError(localUrl) else loader?.lastError()
+                val msg = playerErrorMessage(what, extra, detail)
+                releasePlayer(false)
+                errorMsg = msg
                 controlsVisible = true
                 true
             }
@@ -235,11 +306,67 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
                 false
             }
             mediaPlayer = mp
+            loadDetail = if (useProxy) VideoProxyServer.stats(localUrl) else "已连接视频源，正在准备播放…"
             loading = true
             mp.prepareAsync()
         } catch (e: Throwable) {
             releasePlayer(false)
             errorMsg = "无法播放这个视频：${e.message ?: "未知错误"}\n可以先下载后用本机播放器观看。"
+        }
+    }
+
+    fun startPlayer(texture: TextureView) {
+        val st = texture.surfaceTexture ?: return
+        if (mediaPlayer != null || errorMsg != null || starting) return
+        if (useProxy) {
+            starting = true
+            createPlayer(texture, st, null)
+            return
+        }
+        // 先在 IO 线程探测视频长度并验证直链/权限，再在主线程序列化 MediaPlayer；
+        // 这样 MediaPlayer 的 getSize() 永远读到已缓存的大小，不会在主线程发起网络请求。
+        starting = true
+        loadDetail = "正在连接视频源…"
+        scope.launch {
+            val reader = HttpRangeReader(rawUrl, cookie, referer, userAgent)
+            loader = reader
+            val size = withContext(Dispatchers.IO) {
+                try {
+                    reader.size()
+                } catch (e: Exception) {
+                    -1L
+                }
+            }
+            if (errorMsg != null || !starting) {
+                try {
+                    reader.close()
+                } catch (_: Throwable) {
+                }
+                return@launch
+            }
+            if (size < 0) {
+                val err = reader.lastError().ifBlank { "无法获取视频文件大小（视频源可能已过期、需要登录或返回了网页）" }
+                try {
+                    reader.close()
+                } catch (_: Throwable) {
+                }
+                loader = null
+                starting = false
+                errorMsg = err + "\n\n可以先下载后用本机播放器观看。"
+                controlsVisible = true
+                return@launch
+            }
+            val nowSt = texture.surfaceTexture
+            if (nowSt == null) {
+                try {
+                    reader.close()
+                } catch (_: Throwable) {
+                }
+                loader = null
+                starting = false
+                return@launch
+            }
+            createPlayer(texture, nowSt, reader)
         }
     }
 
@@ -294,6 +421,47 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
         }
     }
 
+    // 加载期间刷新诊断信息（读取字节 / 请求次数 / 上游阶段），避免只看到转圈
+    LaunchedEffect(prepared, errorMsg) {
+        while (!prepared && errorMsg == null) {
+            loadDetail = if (useProxy) {
+                VideoProxyServer.stats(localUrl).ifBlank { "等待播放器连接…" }
+            } else {
+                val s = loader?.statusText().orEmpty()
+                if (s.isBlank()) "正在启动播放器…" else s
+            }
+            delay(300)
+        }
+    }
+
+    // 加载 30 秒仍未开始播放：主动报超时并给出诊断，不再无限转圈
+    LaunchedEffect(prepared, loading, errorMsg) {
+        if (!prepared && errorMsg == null) {
+            delay(30000)
+            if (!prepared && errorMsg == null) {
+                val last = if (useProxy) VideoProxyServer.lastError(localUrl) else loader?.lastError().orEmpty()
+                val detail = if (useProxy) VideoProxyServer.stats(localUrl) else loader?.statusText().orEmpty()
+                releasePlayer(false)
+                errorMsg = buildString {
+                    append("加载超时（30 秒）。")
+                    if (last.isNotBlank()) append("\n").append(last)
+                    append("\n读取状态：").append(detail.ifBlank { "尚未收到数据" })
+                    append("\n可以点「重试」，或先下载后用本机播放器观看。")
+                }
+                controlsVisible = true
+            }
+        }
+    }
+
+    // 兜底：万一 TextureView 的 surfaceAvailable 回调错过，1 秒后再尝试启动一次
+    LaunchedEffect(Unit) {
+        delay(1000)
+        if (mediaPlayer == null && errorMsg == null) {
+            val tv = textureRef
+            if (tv != null && tv.surfaceTexture != null) startPlayer(tv)
+        }
+    }
+
     // 退到后台时暂停播放，回到前台由用户点播放继续
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -331,8 +499,7 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
                 textureRef = tv
                 tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                        // 等 TextureView 完成一次布局后再启动，确保宽高有效
-                        tv.post { startPlayer(tv) }
+                        startPlayer(tv)
                     }
 
                     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
@@ -482,6 +649,16 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
                     )
                     Spacer(Modifier.height(10.dp))
                     Tx(text = "正在加载视频…", color = Color(0xFFEDEDEF), size = 13)
+                    if (loadDetail.isNotBlank()) {
+                        Tx(
+                            text = loadDetail,
+                            color = Color(0xFFAEAEB2),
+                            size = 11,
+                            textAlign = TextAlign.Center,
+                            maxLines = 3,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp),
+                        )
+                    }
                 }
             }
         } else if (errorMsg == null) {
@@ -539,10 +716,12 @@ private fun VideoPlayerScreen(localUrl: String, title: String, onBack: () -> Uni
                                 height = 42.dp,
                                 paddingH = 0.dp,
                                 onClick = {
+                                    releasePlayer(false)
                                     errorMsg = null
                                     resumePosMs = 0
+                                    loadDetail = "正在启动播放器…"
                                     val tv = textureRef
-                                    if (tv != null) startPlayer(tv)
+                                    if (tv != null && tv.surfaceTexture != null) startPlayer(tv)
                                 },
                             )
                             Spacer(Modifier.width(10.dp))

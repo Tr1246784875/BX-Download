@@ -57,6 +57,9 @@ public final class VideoProxyServer {
         final String ua;
         final String title;
         volatile String lastError = "";
+        volatile String stage = "等待播放器连接";
+        volatile int reqCount = 0;
+        volatile long sentBytes = 0;
 
         Session(String url, String cookie, String referer, String ua, String title) {
             this.url = url;
@@ -130,6 +133,17 @@ public final class VideoProxyServer {
         return s == null ? "" : s.lastError;
     }
 
+    /** 当前代理进度（给播放页加载提示用）：请求次数、上游阶段、已发送字节、最近错误。 */
+    public static String stats(String localUrl) {
+        if (instance == null) return "";
+        Session s = instance.sessions.get(tokenOf(localUrl));
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        sb.append(s.stage).append(" · 请求 ").append(s.reqCount).append(" 次 · 已发送 ").append(Util.humanSize(s.sentBytes));
+        if (s.lastError != null && !s.lastError.isEmpty()) sb.append(" · ").append(s.lastError);
+        return sb.toString();
+    }
+
     // ------------------------------------------------------------------
     // 接入与请求读取
     // ------------------------------------------------------------------
@@ -165,6 +179,8 @@ public final class VideoProxyServer {
                 sendText(out, 405, "Method Not Allowed", "Method Not Allowed");
                 return;
             }
+            session.reqCount++;
+            session.stage = "已收到播放器请求，连接视频源…";
             proxy(session, req, out);
         } catch (Throwable ignore) {
         }
@@ -238,6 +254,7 @@ public final class VideoProxyServer {
                 break;
             }
             if (conn == null) throw new IOException("无法建立连接");
+            session.stage = "视频源返回 HTTP " + code + "，读取视频流…";
 
             if (code != 200 && code != 206) {
                 String detail = httpHint(code);
@@ -339,10 +356,12 @@ public final class VideoProxyServer {
                     if (remaining <= 0) break;
                     int writeLen = (int) Math.min(n, remaining);
                     out.write(buf, 0, writeLen);
+                    session.sentBytes += writeLen;
                     remaining -= writeLen;
                     if (remaining <= 0) break;
                 } else {
                     out.write(buf, 0, n);
+                    session.sentBytes += n;
                 }
             }
             out.flush();
