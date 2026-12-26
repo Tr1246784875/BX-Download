@@ -1,0 +1,49 @@
+name: Publish BXDownload v6.11.2 Compose
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download assets
+        run: |
+          curl -fL --connect-timeout 15 --max-time 180 --retry 3 "https://aka.doubaocdn.com/s/cAdc4BaJJY" -o /tmp/src.zip
+          curl -fL --connect-timeout 15 --max-time 240 --retry 3 "https://aka.doubaocdn.com/s/UYaNYye3nB" -o /tmp/app.apk
+          unzip -t /tmp/src.zip > /dev/null
+          ls -lh /tmp/src.zip /tmp/app.apk
+      - name: Unpack source into repo
+        run: |
+          rm -rf /tmp/unz && mkdir -p /tmp/unz
+          unzip -q /tmp/src.zip -d /tmp/unz
+          cp -r /tmp/unz/BX下载/. .
+          cp /tmp/app.apk "BX下载.apk"
+          cp /tmp/app.apk "apk/BX下载-compose-v6.11.2.apk"
+          cp /tmp/src.zip "BX下载.zip"
+      - name: Commit source and APK
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "更新 BX下载 v6.11.2-compose：重写视频读取链路修复加载中"
+          git push origin HEAD:main
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v6.11.2 "/tmp/app.apk#BX下载-compose-v6.11.2.apk" "/tmp/src.zip#BX下载-v6.11.2-compose-源码.zip" --title 'BX下载 v6.11.2 (Compose)' --notes '修复网盘视频点「观看」后一直卡在「正在加载视频…」的问题：普通 mp4 等视频不再让系统 MediaPlayer 的原生 HTTP 栈访问 127.0.0.1 本机代理，改由 App 的 HttpRangeReader 在 IO 线程携带 Cookie / Referer / UA 直连网盘直链（自动跟随 302/307 重定向、支持 Range 分段、上游忽略 Range 时自己跳过对应字节），再通过 MediaDataSource.readAt() 把数据喂给 MediaPlayer；只有 m3u8 仍走本机代理。加载时显示读取状态（连接视频源 / 已读取大小 / 请求次数），30 秒未准备好主动提示超时原因并支持「重试」，不再无限转圈。包名仍为 com.bxdownload.compose（versionCode 57，versionName 6.11.2-compose），可直接覆盖 v6.11.0 / v6.11.1 安装并保留本机账号。' --latest
+      - name: Remove workflow
+        run: |
+          git rm .github/workflows/publish-v6-11-2.yml
+          git commit -m "清理 v6.11.2 发布工作流"
+          git push origin HEAD:main
