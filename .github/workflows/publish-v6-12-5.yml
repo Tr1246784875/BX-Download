@@ -1,4 +1,4 @@
-name: Publish BXDownload v6.12.5 Compose
+name: Publish BXDownload v6.12.5 Compose Release
 
 on:
   push:
