@@ -1,0 +1,49 @@
+name: Publish BXDownload v6.12.2 Compose
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download assets
+        run: |
+          curl -fL --connect-timeout 15 --max-time 180 --retry 3 "https://aka.doubaocdn.com/s/klxqOrVWCa" -o /tmp/src.zip
+          curl -fL --connect-timeout 15 --max-time 240 --retry 3 "https://aka.doubaocdn.com/s/DJHVrNkSUW" -o /tmp/app.apk
+          unzip -t /tmp/src.zip > /dev/null
+          ls -lh /tmp/src.zip /tmp/app.apk
+      - name: Unpack source into repo
+        run: |
+          rm -rf /tmp/unz && mkdir -p /tmp/unz
+          unzip -q /tmp/src.zip -d /tmp/unz
+          cp -r /tmp/unz/BX下载/. .
+          cp /tmp/app.apk "BX下载.apk"
+          cp /tmp/app.apk "apk/BX下载-compose-v6.12.2.apk"
+          cp /tmp/src.zip "BX下载.zip"
+      - name: Commit source and APK
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "更新 BX下载 v6.12.2-compose：长链接省略、图集折叠展示、QQ频道入口"
+          git push origin HEAD:main
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v6.12.2 "/tmp/app.apk#BX下载-compose-v6.12.2.apk" "/tmp/src.zip#BX下载-v6.12.2-compose-源码.zip" --title 'BX下载 v6.12.2 (Compose)' --notes '解析结果中的长链接只显示一行并省略下文；抖音图集达到 20 张及以上时默认只显示前 20 张，列表下方出现「显示剩余 N 张」按钮，点击后展示剩余全部图片；关于页在作者开发者卡片下方新增 QQ 频道入口（频道号 pd83637046，链接 https://pd.qq.com/g/pd83637046，点击优先用手机 QQ 打开，否则用浏览器打开）。包名仍为 com.bxdownload.compose（versionCode 60，versionName 6.12.2-compose），可直接覆盖旧版安装并保留本机账号。' --latest
+      - name: Remove workflow
+        run: |
+          git rm .github/workflows/publish-v6-12-2.yml
+          git commit -m "清理 v6.12.2 发布工作流"
+          git push origin HEAD:main
