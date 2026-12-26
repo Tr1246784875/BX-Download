@@ -25,8 +25,8 @@ APK 输出：`compose-app/app/build/outputs/apk/debug/app-debug.apk`
 ## 包名与版本
 
 - applicationId / namespace：`com.bxdownload.compose`
-- versionCode：`64`
-- versionName：`6.12.6-compose`
+- versionCode：`65`
+- versionName：`6.12.7-compose`
 - 与旧 Java 版 `com.bxdownload` 包名不同，可并存安装。
 
 ## 签名
