@@ -1,0 +1,64 @@
+name: Publish BXDownload v6.10.2 Compose
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download assets
+        run: |
+          curl -fL --retry 3 "https://aka.doubaocdn.com/s/SVSbN2sUW3" -o /tmp/src.zip
+          curl -fL --retry 3 "https://aka.doubaocdn.com/s/PqNq21A0SJ" -o /tmp/app.apk
+          ls -lh /tmp/src.zip /tmp/app.apk
+      - name: Unpack source into repo
+        run: |
+          rm -rf /tmp/unz && mkdir -p /tmp/unz
+          unzip -q /tmp/src.zip -d /tmp/unz
+          cp -r /tmp/unz/BX下载/. .
+          cp /tmp/app.apk "BX下载.apk"
+          cp /tmp/app.apk "apk/BX下载-compose-v6.10.2.apk"
+          cp /tmp/src.zip "BX下载.zip"
+      - name: Commit source and APK
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "更新 BX下载 v6.10.2-compose：新 UI 源码、APK 与文档"
+          git push origin HEAD:main
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v6.10.2 \
+            "/tmp/app.apk#BX下载-compose-v6.10.2.apk" \
+            "/tmp/src.zip#BX下载-v6.10.2-compose-源码.zip" \
+            --title 'BX下载 v6.10.2 (Compose)' \
+            --notes '## BX下载 v6.10.2-compose
+
+Jetpack Compose 新版本来啦：纯黑底 + 灰色无描边卡片、悬浮 34sp 大标题顶栏、顶部 128dp 渐进模糊、Miuix 液态玻璃悬浮胶囊底栏、Miuix 风格弹簧弹窗与全屏均匀磨砂。
+
+- 应用名改为 BX下载，新增自适应应用图标
+- 迅雷冷启动自动静默重登、续期 token 并刷新网盘页
+- 修复页面空白 / 网盘展开抖动 / 顶栏错位 / 任务进度卡住等问题
+- 线程选项最高 512；网盘下载后自动跳回下载页
+
+安装包：BX下载-compose-v6.10.2.apk
+源码包：BX下载-v6.10.2-compose-源码.zip
+包名：com.bxdownload.compose（与旧 Java 版 com.bxdownload 可同时安装）' \
+            --latest
+      - name: Remove workflow
+        run: |
+          git rm .github/workflows/publish-v6.yml
+          git commit -m "清理发布工作流"
+          git push origin HEAD:main
