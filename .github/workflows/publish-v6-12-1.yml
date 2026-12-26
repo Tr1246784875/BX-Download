@@ -1,0 +1,49 @@
+name: Publish BXDownload v6.12.1 Compose
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download assets
+        run: |
+          curl -fL --connect-timeout 15 --max-time 180 --retry 3 "https://aka.doubaocdn.com/s/itZ7AQVXju" -o /tmp/src.zip
+          curl -fL --connect-timeout 15 --max-time 240 --retry 3 "https://aka.doubaocdn.com/s/LjqNHrWjtF" -o /tmp/app.apk
+          unzip -t /tmp/src.zip > /dev/null
+          ls -lh /tmp/src.zip /tmp/app.apk
+      - name: Unpack source into repo
+        run: |
+          rm -rf /tmp/unz && mkdir -p /tmp/unz
+          unzip -q /tmp/src.zip -d /tmp/unz
+          cp -r /tmp/unz/BX下载/. .
+          cp /tmp/app.apk "BX下载.apk"
+          cp /tmp/app.apk "apk/BX下载-compose-v6.12.1.apk"
+          cp /tmp/src.zip "BX下载.zip"
+      - name: Commit source and APK
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "更新 BX下载 v6.12.1-compose：点击预览、图集双列多选下载、解析结果列表"
+          git push origin HEAD:main
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v6.12.1 "/tmp/app.apk#BX下载-compose-v6.12.1.apk" "/tmp/src.zip#BX下载-v6.12.1-compose-源码.zip" --title 'BX下载 v6.12.1 (Compose)' --notes '「链接」页交互优化：抖音视频移除预览按钮，点击视频封面 / 作品区域即可预览；图集改为双列图片列表，支持点击预览、单张下载、左上角多选、全选 / 取消全选、下载所选和全部下载；点「📋」粘贴会用新链接直接替换输入框旧链接；主按钮由「解析下载」改为「解析」，普通直链解析结果显示在下方列表中，勾选后再点单条「下载」或「下载所选」，抖音结果同样显示在下方再点击下载。包名仍为 com.bxdownload.compose（versionCode 59，versionName 6.12.1-compose），可直接覆盖 v6.12.0 / v6.11.x 安装并保留本机账号。' --latest
+      - name: Remove workflow
+        run: |
+          git rm .github/workflows/publish-v6-12-1.yml
+          git commit -m "清理 v6.12.1 发布工作流"
+          git push origin HEAD:main
