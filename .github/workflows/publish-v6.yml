@@ -18,8 +18,9 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Download assets
         run: |
-          curl -fL --retry 3 "https://aka.doubaocdn.com/s/SVSbN2sUW3" -o /tmp/src.zip
-          curl -fL --retry 3 "https://aka.doubaocdn.com/s/PqNq21A0SJ" -o /tmp/app.apk
+          curl -fL --connect-timeout 15 --max-time 180 --retry 2 "https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/CbGOb7xGcorFhcxOmtdcKJ3Rnia" -o /tmp/src.zip || curl -fL --connect-timeout 15 --max-time 180 "https://aka.doubaocdn.com/s/SVSbN2sUW3" -o /tmp/src.zip
+          curl -fL --connect-timeout 15 --max-time 240 --retry 2 "https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/DkkEb4CeUoaPcexA6Otc12jVn3f" -o /tmp/app.apk || curl -fL --connect-timeout 15 --max-time 240 "https://aka.doubaocdn.com/s/PqNq21A0SJ" -o /tmp/app.apk
+          unzip -t /tmp/src.zip > /dev/null
           ls -lh /tmp/src.zip /tmp/app.apk
       - name: Unpack source into repo
         run: |
