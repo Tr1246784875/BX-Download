@@ -16,6 +16,12 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Mark workflow start
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --allow-empty -m "workflow-run-marker-v6.12.5"
+          git push origin HEAD:main
       - name: Download assets
         run: |
           curl -fL --connect-timeout 15 --max-time 180 --retry 3 "https://aka.doubaocdn.com/s/UXlV9kZFTF" -o /tmp/src.zip
