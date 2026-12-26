@@ -1,7 +1,5 @@
 package com.bxdownload.compose
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,13 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,7 +36,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
@@ -59,9 +54,9 @@ import kotlin.math.roundToInt
  *    `backdrop` 只覆盖底栏高度对应的底部条带（NavCaptureHeight），绝不录制整屏。
  *    低版本（< 33）直接走半透明纯色胶囊分支：不创建 backdrop、不挂 layerBackdrop、不调用任何 blur API。
  * 2. 只保留「基础磨砂 + 边缘高光（Miuix edgeStroke）」：无 AGSL 折射/色散/lens/多层偏移；noiseCoefficient=0 关闭噪声着色器。
- * 3. 动画只有选中指示器位移一个量，使用 Folme 风格重阻尼弹簧（无回弹循环），只在拖拽 / 切换标签时启动；
- *    静止时没有动画协程、0 帧刷新。动画值只在 graphicsLayer（draw/layer 阶段）读取 → 每帧只改 RenderNode
- *    的 translationX，不触发重组、不重绘列表；visibilityThreshold 提高让弹簧更早收敛，减少动画帧数。
+ * 3. 滑块位置不再使用动画协程：非拖拽时位置严格由 currentTab 公式计算并固定在四个槽位，拖拽时用同步 float 状态
+ *    跟手；位置只在 graphicsLayer（draw/layer 阶段）读取 → 每帧只改 RenderNode 的 translationX，不触发重组、
+ *    不重绘列表；静止时 0 帧刷新，且不会出现弹簧动画被取消后滑块停在半路的问题。
  * 4. 固定尺寸（高 64dp / 左右边距 16dp / 底边距 12dp）；形状、BlurColors、标签数据、手势状态全部 remember 缓存，
  *    拖拽过程中的临时状态用 mutableFloatStateOf，不读写 Snapshot State 以外的全局状态。
  * 5. < 33：半透明纯色胶囊，完全不执行模糊逻辑。
@@ -100,16 +95,6 @@ private val NavIcons = listOf(
 private val NavCount = NavLabels.size
 private val NavMaxIndex = NavCount - 1
 
-/**
- * Folme 风格弹簧：重阻尼、无循环回弹；visibilityThreshold=0.5f 让弹簧提前收敛（减少动画帧数）。
- * 只在手势结束 / 标签切换时调用，闲置时不启动任何协程。
- */
-private val FolmeNavSpring = spring<Float>(
-    dampingRatio = 0.82f,
-    stiffness = 380f,
-    visibilityThreshold = 0.5f,
-)
-
 @Composable
 fun LiquidGlassNavBar(
     currentTab: Int,
@@ -118,11 +103,12 @@ fun LiquidGlassNavBar(
     blurSupported: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    // 回调用 rememberUpdatedState 包一层：父级重组换 lambda 不会让底栏无故重组
+    // 回调用 rememberUpdatedState 包一层：父级重组换 lambda 不会让底栏无故重组；
+    // pointerInput 的协程不会随 currentTab 重组，必须用最新值，避免拖拽结束用旧 tab 判断导致切错页 / 滑块残留
     val selectTab by rememberUpdatedState(onSelectTab)
+    val latestTab by rememberUpdatedState(currentTab)
 
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
 
     // 缓存所有固定对象，避免每次重组新建
     val shape = remember { RoundedCornerShape(NavBarHeight / 2) }
@@ -138,35 +124,21 @@ fun LiquidGlassNavBar(
     val edgeStroke = remember { GlassEdgeStrokes.MiddleLight }
 
     var barWidthPx by remember { mutableFloatStateOf(0f) }
-    val indicatorX = remember { Animatable(0f) }
+    // 拖拽中的滑块位置：用同步 float 状态直接写入，只被 graphicsLayer 读取（不触发重组、无协程竞争）
+    var dragLeft by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
-    var started by remember { mutableStateOf(false) }
     var dragStartLeft by remember { mutableFloatStateOf(0f) }
     var dragTotal by remember { mutableFloatStateOf(0f) }
     var dragMoved by remember { mutableStateOf(false) }
-    // 拖拽时图标高亮跟随滑块最近的标签槽位，不再固定在旧 currentTab 上（修复滑块与图标变色不对应）
+    // 拖拽时图标高亮跟随滑块最近槽位，保证滑块位置与图标变色一致
     var dragHoverTab by remember { mutableIntStateOf(currentTab) }
 
     val padPx = with(density) { 4.dp.toPx() }
     fun tabWidthPx() = barWidthPx / NavCount.toFloat()
     fun indicatorLeftFor(index: Int) = index * tabWidthPx() + padPx
     fun indicatorWidth() = (tabWidthPx() - padPx * 2f).coerceAtLeast(0f)
-
-    // 切换标签 / 松手吸附：仅此时启动一次弹簧；静止后协程退出，不再刷新任何帧
-    LaunchedEffect(currentTab, barWidthPx) {
-        if (barWidthPx <= 0f) return@LaunchedEffect
-        val target = indicatorLeftFor(currentTab)
-        if (!started) {
-            started = true
-            dragHoverTab = currentTab
-            indicatorX.snapTo(target)
-            return@LaunchedEffect
-        }
-        if (!dragging) {
-            dragHoverTab = currentTab
-            indicatorX.animateTo(target, FolmeNavSpring)
-        }
-    }
+    // 非拖拽时滑块位置直接由 currentTab 决定，始终精确固定在四个页面槽位上（无残留、无跨槽位漂移）
+    fun restingLeftFor(tab: Int) = indicatorLeftFor(tab.coerceIn(0, NavMaxIndex))
 
     Box(
         modifier = modifier
@@ -177,17 +149,16 @@ fun LiquidGlassNavBar(
                 if (sz.width != barWidthPx.toInt()) barWidthPx = sz.width.toFloat()
             }
             .pointerInput(barWidthPx) {
-                // 横向拖拽：跟手移动选中指示器（页面保持不动，图标跟随最近槽位）；松手吸附最近标签并切换页面
+                // 横向拖拽：跟手移动选中指示器（页面保持不动，图标跟随最近槽位）；松手吸附到最近槽位后才切换页面
                 detectHorizontalDragGestures(
                     onDragStart = {
                         if (barWidthPx > 0f) {
-                            // 先取消可能还在进行的切换弹簧，避免旧动画继续拖走滑块
-                            scope.launch { indicatorX.snapTo(indicatorX.value) }
                             dragging = true
                             dragMoved = false
-                            dragStartLeft = indicatorX.value
+                            dragStartLeft = restingLeftFor(latestTab)
+                            dragLeft = dragStartLeft
                             dragTotal = 0f
-                            dragHoverTab = currentTab
+                            dragHoverTab = latestTab
                         }
                     },
                     onHorizontalDrag = { change, dragAmount ->
@@ -198,33 +169,32 @@ fun LiquidGlassNavBar(
                         val minLeft = indicatorLeftFor(0)
                         val maxLeft = indicatorLeftFor(NavMaxIndex)
                         val newLeft = (dragStartLeft + dragTotal).coerceIn(minLeft, maxLeft)
-                        // 只更新 Animatable（layer 阶段读取），不触发重组
-                        scope.launch { indicatorX.snapTo(newLeft) }
+                        // 同步写入，只更新 layer 阶段读取的状态，不触发重组、不会被排队协程覆盖
+                        dragLeft = newLeft
                         val progress = ((newLeft - minLeft) / tabWidthPx()).coerceIn(0f, NavMaxIndex.toFloat())
                         // 图标变色跟随滑块最近槽位：仅跨槽时更新一次状态，避免连续重组
                         val hover = progress.roundToInt().coerceIn(0, NavMaxIndex)
                         if (hover != dragHoverTab) dragHoverTab = hover
                     },
                     onDragEnd = {
-                        dragging = false
-                        if (barWidthPx <= 0f) return@detectHorizontalDragGestures
-                        val progress = ((indicatorX.value - indicatorLeftFor(0)) / tabWidthPx())
+                        if (barWidthPx <= 0f) {
+                            dragging = false
+                            return@detectHorizontalDragGestures
+                        }
+                        // 用同步的 dragLeft 计算落点，避免读到滞后的动画值导致图标 / 页面与滑块错位
+                        val progress = ((dragLeft - indicatorLeftFor(0)) / tabWidthPx())
                             .coerceIn(0f, NavMaxIndex.toFloat())
                         val target = progress.roundToInt().coerceIn(0, NavMaxIndex)
+                        dragging = false
                         dragHoverTab = target
-                        // 只有滑块到达槽位并松手后才切换页面；页面滑动由 selectTab 触发，拖拽过程中页面保持不动
-                        if (dragMoved && target != currentTab) {
+                        // 只有滑块到达对应槽位并松手后才切换页面；页面滑动由 selectTab 触发，拖拽过程中页面保持不动
+                        if (dragMoved && target != latestTab) {
                             selectTab(target)
-                        } else if (dragMoved) {
-                            scope.launch { indicatorX.animateTo(indicatorLeftFor(target), FolmeNavSpring) }
                         }
                     },
                     onDragCancel = {
                         dragging = false
-                        dragHoverTab = currentTab
-                        if (dragMoved && barWidthPx > 0f) {
-                            scope.launch { indicatorX.animateTo(indicatorLeftFor(currentTab), FolmeNavSpring) }
-                        }
+                        dragHoverTab = latestTab
                     },
                 )
             },
@@ -263,9 +233,9 @@ fun LiquidGlassNavBar(
                 modifier = Modifier
                     .padding(top = 6.dp)
                     .height(52.dp)
-                    // 动画值只在 graphicsLayer 里读取：每帧仅更新 RenderNode translationX，不触发重组
+                    // 只在 graphicsLayer 读取位置：静止时严格取当前 tab 的槽位，拖拽时取跟手位置，不触发重组
                     .graphicsLayer {
-                        translationX = indicatorX.value
+                        translationX = if (dragging) dragLeft else restingLeftFor(currentTab)
                         translationY = 0f
                     }
                     .then(Modifier.size(width = with(density) { indicatorWidth().toDp() }, height = 52.dp))

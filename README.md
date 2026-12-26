@@ -3,13 +3,18 @@
 > 安卓网盘直链解析 + 多线程分段下载 + 抖音短视频 / 图集解析预览工具。当前主线为 **Jetpack Compose 版**，支持迅雷 / 夸克 / 百度 / UC 四大网盘文件浏览，任意直链与抖音分享链接的多线程加速下载。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v6.12.5--compose-4D8DFF" />
-  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-63-4D8DFF" />
+  <img alt="version" src="https://img.shields.io/badge/version-v6.12.6--compose-4D8DFF" />
+  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-64-4D8DFF" />
   <img alt="android" src="https://img.shields.io/badge/Android-8.0%2B-34D399" />
   <img alt="package" src="https://img.shields.io/badge/package-com.bxdownload.compose-7D8798" />
   <img alt="ui" src="https://img.shields.io/badge/UI-Jetpack%20Compose-22D3EE" />
   <img alt="license" src="https://img.shields.io/badge/仅限学习交流-不可传播-FBBF24" />
 </p>
+
+**BX下载 v6.12.6-compose** 修复底部导航滑块残留 / 错位问题：
+- 修复拖拽时 `pointerInput` 捕获旧 `currentTab` 导致松手判断错误、滑块停在两页之间或停在错误页面的问题；
+- 滑块位置改为非拖拽时由当前页面直接计算，严格固定在四个页面槽位，不再使用可能被取消或排队覆盖的动画值；
+- 拖拽过程同步跟手（图标高亮跟随最近槽位），松手后滑块立即吸附到对应槽位并切换页面；页面仍只在松手后滑动。
 
 **BX下载 v6.12.5-compose** 在 v6.12.4 基础上优化底部导航交互：
 - 底部导航小滑块在非拖拽时固定吸附在四个页面（链接 / 网盘 / 下载 / 关于）对应的槽位上，不再停在两页之间；
@@ -73,7 +78,7 @@
 ### 🎨 界面与动效
 - **顶栏**：34sp 悬浮大标题，滚动联动上移 22dp、缩放至 0.78、保持不透明；页面切换高度统一。
 - **渐进模糊**：顶部 128dp 模糊层，`14dp → 9dp → 0dp` 随滚动分段衰减，低版本（API ≤ 33）自动回退为 128dp 透明渐变。
-- **底部导航（v6.12.5 优化）**：悬浮胶囊（高 64dp、左右边距 16dp、底边距 12dp），液态玻璃模糊 + 指示圆珠位移 + 阻尼回弹；静止时滑块固定在四个页面槽位上，拖拽时图标高亮跟随滑块最近槽位，松手后才切换并滑动页面。
+- **底部导航（v6.12.6 修复）**：悬浮胶囊（高 64dp、左右边距 16dp、底边距 12dp），液态玻璃模糊；静止时滑块严格固定在四个页面槽位上（无残留 / 半路停留），拖拽时图标高亮跟随滑块最近槽位，松手后才切换并滑动页面。
 - **弹窗**：`BxDialog` 采用 Miuix squircle 卡片（28dp 圆角），居中 `Folme` 弹簧缩放 0.86 → 1、淡入 210ms；背景全屏均匀 `textureBlur` 0 → 18dp 随展开渐强；退场反向动画 + 430ms 防抖。
 - **关于页**：居中新图标与「BX下载」名称、开发者半夏信息（抖音主页）、作者下方新增 QQ 频道卡片（频道号 `pd83637046`，点击进入 QQ 频道链接）、打赏作者、支持环境 / 离线与隐私卡片及底部说明。
 
@@ -91,7 +96,7 @@
 ## 📱 安装
 
 - 最新安装包见 [Releases](https://github.com/Tr1246784875/BX-Download/releases) 或仓库根目录 `BX下载.apk`。
-- 当前版本：`6.12.5-compose`（versionCode `63`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
+- 当前版本：`6.12.6-compose`（versionCode `64`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
 - 与旧 Java 版 `com.bxdownload` **包名不同，可同时安装**；同一 Compose 包名的新旧版本可直接覆盖安装并保留本机账号。
 - 当前为 debug 签名构建；首次安装需允许「安装未知来源应用」。
 
@@ -149,6 +154,7 @@ gradle :app:assembleDebug
 
 ## 📝 更新日志（节选）
 
+- **v6.12.6-compose**：修复底部导航拖拽后滑块残留 / 错位、滑块与图标变色不对应问题；非拖拽时滑块严格固定在四页槽位，松手后立即吸附对应槽位并切换页面。
 - **v6.12.5-compose**：底部导航滑块静止时固定在四页槽位，修复滑块与图标变色不对应；拖拽时页面保持不动，松手后才滑动到对应页面。
 - **v6.12.4-compose**：普通直链改为自动解析并删除「解析」按钮；图集每页 20 张、点击按钮继续加载 20 张直至全部显示；图集图片降采样 + 内存缓存 + 并发限制等性能优化。
 - **v6.12.3-compose**：解析结果出现时增加自顶部展开动画并平滑收起；链接输入框多行输入 / 粘贴替换时高度变化改为平滑展开 / 收起动画。
