@@ -54,6 +54,8 @@ private const val DEV_QQ = "2711164285"
 private const val DEV_DOUYIN_ID = "BanXia.FuLing"
 private const val DEV_DOUYIN_SEC_UID = "MS4wLjABAAAAhgrqdSAazf19YnyRBaHR8E7ftZsD--oYEWrphrRc5NA"
 private const val DEV_DOUYIN_URL = "https://www.douyin.com/user/$DEV_DOUYIN_SEC_UID"
+private const val DEV_QQ_CHANNEL_ID = "pd83637046"
+private const val DEV_QQ_CHANNEL_URL = "https://pd.qq.com/g/$DEV_QQ_CHANNEL_ID"
 private const val DOUYIN_PKG = "com.ss.android.ugc.aweme"
 
 /** 关于页：实时 QQ 头像、抖音主页跳转、打赏弹窗、版本与免责说明。 */
@@ -147,6 +149,40 @@ fun AboutScreen(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Tx(text = "抖音主页", color = BxColors.primary, size = 13)
+                    Image(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 1.dp).size(14.dp),
+                    )
+                }
+            }
+        }
+
+        // QQ 频道入口（放在作者开发者卡片下方）
+        BxCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp)
+                .pressClickable { openQqChannel(context) },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Tx(text = "QQ频道", color = BxColors.text, size = 14, bold = true)
+                    Tx(
+                        text = "频道号：$DEV_QQ_CHANNEL_ID",
+                        color = BxColors.hint,
+                        size = 12,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Tx(text = "进入频道", color = BxColors.primary, size = 13)
                     Image(
                         painter = painterResource(R.drawable.ic_chevron_right),
                         contentDescription = null,
@@ -330,6 +366,23 @@ private fun circleCrop(src: Bitmap, size: Int): Bitmap {
     }
     canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
     return out
+}
+
+/** 打开 QQ 频道：优先交给手机 QQ 打开，其次浏览器打开 pd.qq.com 频道页。 */
+private fun openQqChannel(context: Context) {
+    val uri = Uri.parse(DEV_QQ_CHANNEL_URL)
+    val candidates = listOf(
+        Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.tencent.mobileqq") },
+        Intent(Intent.ACTION_VIEW, uri),
+    )
+    for (intent in candidates) {
+        try {
+            context.startActivity(intent)
+            return
+        } catch (_: Throwable) {
+        }
+    }
+    Toast.makeText(context, "QQ频道号：$DEV_QQ_CHANNEL_ID", Toast.LENGTH_LONG).show()
 }
 
 /** 跳转开发者抖音主页：优先抖音 App 内打开，其次 snssdk 深链，最后浏览器网页版。 */

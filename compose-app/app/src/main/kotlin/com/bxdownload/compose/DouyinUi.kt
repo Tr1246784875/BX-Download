@@ -129,6 +129,7 @@ fun DouyinResultCard(
                         color = BxColors.hint,
                         size = 11,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
@@ -270,6 +271,10 @@ private fun DouyinGalleryContent(
 ) {
     val images = item.images
     val count = images.size
+    val collapseLimit = 20
+    val hasMore = count > collapseLimit
+    var expanded by remember(item) { mutableStateOf(false) }
+    val visibleCount = if (hasMore && !expanded) collapseLimit else count
     var selected by remember(item) { mutableStateOf(setOf<Int>()) }
 
     Column(
@@ -287,7 +292,14 @@ private fun DouyinGalleryContent(
                 Tx(text = "抖音 · 图集", color = BxColors.primary, size = 10, bold = true, maxLines = 1)
             }
             Spacer(Modifier.width(8.dp))
-            Tx(text = "共 $count 张原图", color = BxColors.hint, size = 11, maxLines = 1)
+            Tx(
+                text = if (hasMore && !expanded) "共 $count 张原图，当前显示前 $visibleCount 张"
+                else "共 $count 张原图",
+                color = BxColors.hint,
+                size = 11,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Tx(
             text = item.title,
@@ -333,10 +345,10 @@ private fun DouyinGalleryContent(
         )
         Spacer(Modifier.height(11.dp))
 
-        // 双列：每行两张
+        // 双列：每行两张；20 张及以上先只显示前 20 张，点「显示剩余」再展开
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             var rowStart = 0
-            while (rowStart < count) {
+            while (rowStart < visibleCount) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -344,7 +356,7 @@ private fun DouyinGalleryContent(
                 ) {
                     for (col in 0..1) {
                         val idx = rowStart + col
-                        if (idx < count) {
+                        if (idx < visibleCount) {
                             val isSel = idx in selected
                             DouyinGridCell(
                                 index = idx,
@@ -364,6 +376,20 @@ private fun DouyinGalleryContent(
                 }
                 rowStart += 2
             }
+        }
+
+        if (hasMore && !expanded) {
+            Spacer(Modifier.height(10.dp))
+            BxOutlineButton(
+                text = "显示剩余 ${count - visibleCount} 张",
+                modifier = Modifier.fillMaxWidth(),
+                tint = BxColors.primary,
+                bold = true,
+                fontSize = 13,
+                height = 40.dp,
+                paddingH = 0.dp,
+                onClick = { expanded = true },
+            )
         }
 
         Spacer(Modifier.height(12.dp))

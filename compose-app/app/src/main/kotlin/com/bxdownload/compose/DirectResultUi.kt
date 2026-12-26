@@ -136,12 +136,11 @@ fun DirectResultCard(
                                 maxLines = 1,
                             )
                             Tx(
-                                text = BxBridge.shorten(url, 88),
+                                text = BxBridge.shorten(url, 72),
                                 color = BxColors.hint,
                                 size = 11,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                lineSpacingSp = 2,
                                 modifier = Modifier.padding(top = 3.dp),
                             )
                         }
