@@ -3,15 +3,15 @@
 > 安卓网盘直链解析 + 多线程分段下载 + 在线视频观看工具。当前主线为 **Jetpack Compose 版**，支持迅雷 / 夸克 / 百度 / UC 四大网盘文件浏览、视频在线观看，以及任意直链的多线程加速下载。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v6.11.0--compose-4D8DFF" />
-  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-55-4D8DFF" />
+  <img alt="version" src="https://img.shields.io/badge/version-v6.11.1--compose-4D8DFF" />
+  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-56-4D8DFF" />
   <img alt="android" src="https://img.shields.io/badge/Android-8.0%2B-34D399" />
   <img alt="package" src="https://img.shields.io/badge/package-com.bxdownload.compose-7D8798" />
   <img alt="ui" src="https://img.shields.io/badge/UI-Jetpack%20Compose-22D3EE" />
   <img alt="license" src="https://img.shields.io/badge/仅限学习交流-不可传播-FBBF24" />
 </p>
 
-**BX下载 v6.11.0-compose** 在 v6.10 的 Miuix 风格界面基础上，将底部导航调整为 **链接 / 网盘 / 下载 / 关于** 四栏，把原来的直链下载输入拆为独立的「链接」页和「下载」任务页，并新增 **网盘与直链视频在线观看**（应用内播放器 + 本机流代理）。纯黑底色、灰色无描边圆角卡片、悬浮无底色大标题顶栏、顶部 128dp 渐进模糊、Miuix 液态玻璃悬浮胶囊底栏，以及带弹簧与全屏均匀磨砂的 Miuix 风格弹窗均保留。
+**BX下载 v6.11.1-compose** 在 v6.11.0 的四栏布局（**链接 / 网盘 / 下载 / 关于**）基础上，移除了「链接」页的在线观看入口，只在「网盘」页保留视频在线观看，并修复播放器部分机型黑屏 / 无法播放的问题。纯黑底色、灰色无描边圆角卡片、悬浮无底色大标题顶栏、顶部 128dp 渐进模糊、Miuix 液态玻璃悬浮胶囊底栏，以及带弹簧与全屏均匀磨砂的 Miuix 风格弹窗均保留。
 
 ---
 
@@ -19,8 +19,7 @@
 
 ### 🔗 链接页（第一页，原「直链下载」页）
 - 粘贴任意云盘直链 / `thunder://` 链接（每行一个，支持批量）或分享页链接并填写提取码，自动识别。
-- 页面底部有 **「▶ 在线观看视频」**：对视频直链直接打开应用内播放器，不创建下载任务；多条链接默认播放第一条。
-- 网盘分享页面（如 `pan.baidu.com/s/...`）不是视频直链，会提示先到「网盘」页转存后观看。
+- 链接页只负责解析下载，在线视频观看统一放在「网盘」页（v6.11.1 起移除了链接页的在线观看按钮与提示）。
 - 首页大时钟 + 按时段变化的问候语；点「▶ 解析下载」选择线程数后自动跳到「下载」页。
 - **多线程分段下载**：线程数可选「自动 / 4 / 8 / 12 / 16 / 24 / 32 / 48 / 64 / 128 / 256 / 512」，`MAX_CONNECTIONS = 512`。
 
@@ -29,11 +28,10 @@
 - 支持暂停 / 继续 / 取消 / 移除；下载完成自动保存到系统「下载」文件夹并弹通知，点「打开」调用系统应用。
 - 顶栏「历史」查看下载历史，点击记录可回填到「链接」页，或一键清空。
 
-### ▶ 在线视频观看（v6.11.0）
+### ▶ 在线视频观看（v6.11.1）
 - **网盘视频**：文件列表中视频扩展名（mp4 / m4v / mkv / mov / webm / flv / ts / 3gp / avi / rmvb / wmv / m2ts / mpg / mpeg）会显示「观看」+「下载」两个按钮，点「观看」解析直链并在应用内播放。
-- **链接视频**：在「链接」页点「▶ 在线观看视频」直接播放视频直链（含 `thunder://` 解码后的地址）。
-- **本机流代理** `VideoProxyServer`：只监听 `127.0.0.1` 临时端口，自动为系统播放器补上 Cookie / Referer / UA；透传 Range（可拖动进度）、手动跟随 301/302/303/307/308 重定向、自动改写 m3u8 子列表 / 分片 / 密钥 URI。
-- **应用内播放器** `VideoPlayerActivity`：SurfaceView + 系统 MediaPlayer，自绘播放 / 暂停、进度条点击与拖动、时间显示、缓冲提示、控制层自动隐藏、横竖屏旋转（保留进度）、切后台暂停、失败原因提示（403/404/过期/网页返回/不支持编码等）。
+- **本机流代理** `VideoProxyServer`：只监听 `127.0.0.1` 临时端口，自动为系统播放器补上 Cookie / Referer / UA；透传 Range（可拖动进度；若上游 CDN 忽略 Range 直接回 200，会由代理自己切片回 206）、手动跟随 301/302/303/307/308 重定向、自动改写 m3u8 子列表 / 分片 / 密钥 URI。
+- **应用内播放器** `VideoPlayerActivity`：**TextureView** + 系统 MediaPlayer（v6.11.1 起替换 SurfaceView，修复部分机型在 Compose 中画面被窗口背景遮住导致黑屏 / 一直加载的问题），按视频宽高比居中缩放；自绘播放 / 暂停、进度条点击与拖动、时间显示、缓冲提示、控制层自动隐藏、横竖屏旋转（保留进度）、切后台暂停、失败原因提示（403/404/过期/网页返回/不支持编码等）和「重试」按钮。
 
 ### ☁ 我的网盘（网盘页）
 - 支持 **迅雷网盘 / 夸克网盘 / 百度网盘 / UC 网盘**，卡片显示已用 / 总共 / 剩余容量。
@@ -59,13 +57,14 @@
 - 网盘下载任务创建后自动跳回下载页；冷启动时钟按分钟刷新、状态隔离减少重组。
 - 应用名称改为「BX下载」，并加入自适应启动图标（黑白云朵下载箭头）。
 - v6.11.0：导航改为 链接 / 网盘 / 下载 / 关于 四栏，输入页与任务页拆分，新增网盘 / 直链在线视频观看。
+- v6.11.1：链接页移除在线观看按钮与提示；播放器改用 TextureView 修复黑屏 / 无法播放，代理补充 Range 自动切片与重试。
 
 ---
 
 ## 📱 安装
 
 - 最新安装包见 [Releases](https://github.com/Tr1246784875/BX-Download/releases) 或仓库根目录 `BX下载.apk`。
-- 当前版本：`6.11.0-compose`（versionCode `55`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
+- 当前版本：`6.11.1-compose`（versionCode `56`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
 - 与旧 Java 版 `com.bxdownload` **包名不同，可同时安装**；同一 Compose 包名的新旧版本可直接覆盖安装并保留本机账号。
 - 当前为 debug 签名构建；首次安装需允许「安装未知来源应用」。
 
@@ -77,9 +76,9 @@
 compose-app/                最新 Jetpack Compose 主线源码
   app/src/main/kotlin/com/bxdownload/compose/
     MainActivity.kt         主框架 / 四页切换 / 顶栏 / 冷启动恢复
-    LinkScreen.kt           链接页（直链输入 / 解析下载 / 在线观看）
+    LinkScreen.kt           链接页（直链输入 / 解析下载）
     DownloadScreen.kt       下载页（任务列表 / 任务卡片 / 线程设置弹窗）
-    VideoPlayerActivity.kt  在线视频播放页（控制条 / 进度条 / 横竖屏）
+    VideoPlayerActivity.kt  在线视频播放页（TextureView + 控制条 / 进度条 / 横竖屏）
     CloudScreen.kt          网盘页 / 卷帘门展开 / 文件列表
     AboutScreen.kt          关于页
     LiquidGlassNavBar.kt    液态玻璃悬浮胶囊底栏
@@ -121,6 +120,7 @@ gradle :app:assembleDebug
 
 ## 📝 更新日志（节选）
 
+- **v6.11.1-compose**：移除链接页在线观看按钮与提示；播放器由 SurfaceView 改为 TextureView，修复部分机型视频播放黑屏 / 无法播放；视频代理支持上游忽略 Range 时自动切片回 206，并新增重试。
 - **v6.11.0-compose**：新增网盘与直链视频在线观看；底栏改为 链接 / 网盘 / 下载 / 关于 四栏；原「直链下载」更名为「链接」，下载任务独立成「下载」页。
 - **v6.10.2-compose**：新增自适应应用图标，应用名改为「BX下载」。
 - **v6.10.1-compose**：迅雷冷启动自动重新登录、续期 token 并刷新网盘页。

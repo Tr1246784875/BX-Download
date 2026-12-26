@@ -1,6 +1,5 @@
 package com.bxdownload.compose
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,7 +30,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** 链接页：问候时钟 + 粘贴链接卡片（解析下载 / 在线观看视频）。 */
+/** 链接页：问候时钟 + 粘贴链接卡片（解析下载）。 */
 @Composable
 fun LinkScreen(
     scrollState: LazyListState,
@@ -96,25 +95,6 @@ fun LinkScreen(
         }
     }
 
-    fun watchClick() {
-        val links = resolveInput() ?: return
-        val first = links[0]
-        if (LinkParser.isSharePage(first)) {
-            tip = "这个链接不能直接播放" to
-                "你粘贴的是网盘分享页面，不是视频直链，不能直接在线播放。\n\n" +
-                "请先到「网盘」页登录对应网盘并打开文件列表，点视频右侧的「观看」即可在线播放；也可以把文件保存到自己的网盘后再观看。"
-            return
-        }
-        if (links.size > 1) {
-            Toast.makeText(context, "已选择第一条链接在线观看", Toast.LENGTH_SHORT).show()
-        }
-        try {
-            BxBridge.openPlayer(context, first, BxBridge.nameFromUrl(first))
-        } catch (e: Throwable) {
-            tip = "无法打开播放器" to "打开在线播放页失败：${BxBridge.friendly(Exception(e.message ?: "未知错误"))}"
-        }
-    }
-
     EdgeBlurLazyColumn(
         state = scrollState,
         contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 104.dp),
@@ -169,25 +149,6 @@ fun LinkScreen(
                         onClick = { startClick() },
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                BxOutlineButton(
-                    text = "▶ 在线观看视频",
-                    modifier = Modifier.fillMaxWidth(),
-                    tint = BxColors.primary,
-                    bold = true,
-                    fontSize = 15,
-                    height = 46.dp,
-                    paddingH = 0.dp,
-                    corner = 16.dp,
-                    onClick = { watchClick() },
-                )
-                Tx(
-                    text = "视频直链可直接在线观看；网盘里的视频在「网盘」页文件右侧点「观看」。",
-                    color = BxColors.hint,
-                    size = 11,
-                    lineSpacingSp = 2,
-                    modifier = Modifier.padding(start = 2.dp, top = 8.dp, bottom = 2.dp),
-                )
             }
         }
 
@@ -199,7 +160,7 @@ fun LinkScreen(
             Column(modifier = Modifier.padding(14.dp)) {
                 Tx(text = "支持 http / https 直链与 thunder:// 专用链", color = BxColors.text2, size = 13, bold = true)
                 Tx(
-                    text = "· 下载任务与实时进度在底部「下载」页查看\n· 视频直链点「在线观看视频」即可边下边看，不占用下载任务\n· 网盘文件先到「网盘」页登录，展开列表后点视频右侧的「观看」",
+                    text = "· 下载任务与实时进度在底部「下载」页查看\n· 网盘里的视频文件先到「网盘」页登录，展开列表后点视频右侧的「观看」在线播放\n· 解析下载后会自动跳到「下载」页查看进度",
                     color = BxColors.hint,
                     size = 12,
                     lineSpacingSp = 3,

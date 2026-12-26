@@ -229,7 +229,7 @@ public final class VideoProxyServer {
                 if (isRedirect(code)) {
                     String loc = conn.getHeaderField("Location");
                     if (loc != null && !loc.trim().isEmpty() && hop < MAX_REDIRECTS) {
-                        URL next = new URL(current, loc.trim());
+                        URL next = new URL(current, LinkParser.normalizeUrl(loc.trim()));
                         conn.disconnect();
                         current = next;
                         continue;
@@ -290,10 +290,28 @@ public final class VideoProxyServer {
             String mime = resolveMime(ctype, session.title, session.url);
             String contentRange = conn.getHeaderField("Content-Range");
             long contentLength = parseLength(conn.getHeaderField("Content-Length"));
+            if (contentLength < 0) {
+                long crLen = contentRangeLength(contentRange);
+                if (crLen > 0) contentLength = crLen;
+            }
             String acceptRanges = conn.getHeaderField("Accept-Ranges");
+            if (acceptRanges == null || acceptRanges.isEmpty()) acceptRanges = "bytes";
             int status = (code == 206) ? 206 : 200;
-            writeCommonHeaders(out, status, mime, contentLength, status == 206 ? contentRange : null,
-                    acceptRanges == null || acceptRanges.isEmpty() ? "bytes" : acceptRanges);
+            long skipBytes = 0;
+            long sendLength = contentLength;
+            // 有些 CDN 忽略 Range 请求、直接回 200 全量。这里按客户端请求的 Range 自己切片回 206，
+            // 否则系统播放器拖动进度时会失败或从头重播。
+            String reqRange = req.headers.get("range");
+            if (code == 200 && reqRange != null && !reqRange.isEmpty() && contentLength > 0) {
+                long[] rr = parseRequestRange(reqRange, contentLength);
+                if (rr != null) {
+                    status = 206;
+                    contentRange = "bytes " + rr[0] + "-" + rr[1] + "/" + contentLength;
+                    skipBytes = rr[0];
+                    sendLength = rr[1] - rr[0] + 1;
+                }
+            }
+            writeCommonHeaders(out, status, mime, sendLength, status == 206 ? contentRange : null, acceptRanges);
             headerSent = true;
             if ("HEAD".equalsIgnoreCase(req.method)) {
                 out.flush();
@@ -303,10 +321,21 @@ public final class VideoProxyServer {
 
             InputStream body = conn.getInputStream();
             byte[] buf = new byte[COPY_BUF];
-            long remaining = contentLength;
+            if (skipBytes > 0) {
+                long toSkip = skipBytes;
+                while (toSkip > 0) {
+                    long skipped = body.skip(toSkip);
+                    if (skipped <= 0) {
+                        if (body.read() == -1) break;
+                        skipped = 1;
+                    }
+                    toSkip -= skipped;
+                }
+            }
+            long remaining = sendLength;
             int n;
             while ((n = body.read(buf)) != -1) {
-                if (contentLength >= 0) {
+                if (remaining >= 0) {
                     if (remaining <= 0) break;
                     int writeLen = (int) Math.min(n, remaining);
                     out.write(buf, 0, writeLen);
@@ -358,6 +387,62 @@ public final class VideoProxyServer {
         }
         if (!base.isEmpty() && !lower.contains("octet-stream")) return base;
         return "video/mp4";
+    }
+
+
+    /** 解析客户端单段 Range（bytes=a-b / bytes=a- / bytes=-n），返回 [start, end]（闭区间）。 */
+    private static long[] parseRequestRange(String header, long total) {
+        if (header == null || total <= 0) return null;
+        String h = header.trim();
+        if (!h.toLowerCase(Locale.ROOT).startsWith("bytes=")) return null;
+        h = h.substring(6).trim();
+        if (h.isEmpty() || h.indexOf(',') >= 0) return null;
+        int dash = h.indexOf('-');
+        if (dash < 0) return null;
+        String a = h.substring(0, dash).trim();
+        String b = h.substring(dash + 1).trim();
+        try {
+            long start;
+            long end;
+            if (a.isEmpty()) {
+                if (b.isEmpty()) return null;
+                long suffix = Long.parseLong(b);
+                if (suffix <= 0) return null;
+                start = Math.max(0L, total - suffix);
+                end = total - 1;
+            } else {
+                start = Long.parseLong(a);
+                if (start < 0 || start >= total) return null;
+                if (b.isEmpty()) {
+                    end = total - 1;
+                } else {
+                    end = Long.parseLong(b);
+                    if (end < start) return null;
+                    if (end >= total) end = total - 1;
+                }
+            }
+            return new long[]{start, end};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** 从 Content-Range: bytes a-b/total 里算出本段长度；解析不了返回 -1。 */
+    private static long contentRangeLength(String cr) {
+        if (cr == null) return -1;
+        String s = cr.trim();
+        if (!s.toLowerCase(Locale.ROOT).startsWith("bytes ")) return -1;
+        int dash = s.indexOf('-', 6);
+        int slash = s.indexOf('/');
+        if (dash < 0 || slash < 0 || slash < dash) return -1;
+        try {
+            long a = Long.parseLong(s.substring(6, dash).trim());
+            long b = Long.parseLong(s.substring(dash + 1, slash).trim());
+            if (b < a) return -1;
+            return b - a + 1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private static long parseLength(String s) {
