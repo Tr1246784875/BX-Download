@@ -367,12 +367,6 @@ private fun BxApp() {
         LiquidGlassNavBar(
             currentTab = currentTab,
             onSelectTab = { selectTab(it) },
-            onDragProgress = { progress ->
-                if (pageWidthPx > 0) {
-                    pagerJob?.cancel()
-                    scope.launch { pagerOffset.snapTo(progress * pageWidthPx.toFloat()) }
-                }
-            },
             backdrop = navBackdrop,
             blurSupported = blurSupported,
             modifier = Modifier

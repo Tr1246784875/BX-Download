@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,14 +114,12 @@ private val FolmeNavSpring = spring<Float>(
 fun LiquidGlassNavBar(
     currentTab: Int,
     onSelectTab: (Int) -> Unit,
-    onDragProgress: (Float) -> Unit,
     backdrop: LayerBackdrop?,
     blurSupported: Boolean,
     modifier: Modifier = Modifier,
 ) {
     // 回调用 rememberUpdatedState 包一层：父级重组换 lambda 不会让底栏无故重组
     val selectTab by rememberUpdatedState(onSelectTab)
-    val dragProgress by rememberUpdatedState(onDragProgress)
 
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -145,22 +144,26 @@ fun LiquidGlassNavBar(
     var dragStartLeft by remember { mutableFloatStateOf(0f) }
     var dragTotal by remember { mutableFloatStateOf(0f) }
     var dragMoved by remember { mutableStateOf(false) }
+    // 拖拽时图标高亮跟随滑块最近的标签槽位，不再固定在旧 currentTab 上（修复滑块与图标变色不对应）
+    var dragHoverTab by remember { mutableIntStateOf(currentTab) }
 
     val padPx = with(density) { 4.dp.toPx() }
     fun tabWidthPx() = barWidthPx / NavCount.toFloat()
     fun indicatorLeftFor(index: Int) = index * tabWidthPx() + padPx
     fun indicatorWidth() = (tabWidthPx() - padPx * 2f).coerceAtLeast(0f)
 
-    // 切换标签：仅此时启动一次弹簧；静止后协程退出，不再刷新任何帧
+    // 切换标签 / 松手吸附：仅此时启动一次弹簧；静止后协程退出，不再刷新任何帧
     LaunchedEffect(currentTab, barWidthPx) {
         if (barWidthPx <= 0f) return@LaunchedEffect
         val target = indicatorLeftFor(currentTab)
         if (!started) {
             started = true
+            dragHoverTab = currentTab
             indicatorX.snapTo(target)
             return@LaunchedEffect
         }
         if (!dragging) {
+            dragHoverTab = currentTab
             indicatorX.animateTo(target, FolmeNavSpring)
         }
     }
@@ -174,14 +177,17 @@ fun LiquidGlassNavBar(
                 if (sz.width != barWidthPx.toInt()) barWidthPx = sz.width.toFloat()
             }
             .pointerInput(barWidthPx) {
-                // 横向拖拽：跟手移动选中指示器并联动页面；松手吸附最近标签（弹簧动画）
+                // 横向拖拽：跟手移动选中指示器（页面保持不动，图标跟随最近槽位）；松手吸附最近标签并切换页面
                 detectHorizontalDragGestures(
                     onDragStart = {
                         if (barWidthPx > 0f) {
+                            // 先取消可能还在进行的切换弹簧，避免旧动画继续拖走滑块
+                            scope.launch { indicatorX.snapTo(indicatorX.value) }
                             dragging = true
                             dragMoved = false
                             dragStartLeft = indicatorX.value
                             dragTotal = 0f
+                            dragHoverTab = currentTab
                         }
                     },
                     onHorizontalDrag = { change, dragAmount ->
@@ -195,7 +201,9 @@ fun LiquidGlassNavBar(
                         // 只更新 Animatable（layer 阶段读取），不触发重组
                         scope.launch { indicatorX.snapTo(newLeft) }
                         val progress = ((newLeft - minLeft) / tabWidthPx()).coerceIn(0f, NavMaxIndex.toFloat())
-                        dragProgress(progress)
+                        // 图标变色跟随滑块最近槽位：仅跨槽时更新一次状态，避免连续重组
+                        val hover = progress.roundToInt().coerceIn(0, NavMaxIndex)
+                        if (hover != dragHoverTab) dragHoverTab = hover
                     },
                     onDragEnd = {
                         dragging = false
@@ -203,17 +211,18 @@ fun LiquidGlassNavBar(
                         val progress = ((indicatorX.value - indicatorLeftFor(0)) / tabWidthPx())
                             .coerceIn(0f, NavMaxIndex.toFloat())
                         val target = progress.roundToInt().coerceIn(0, NavMaxIndex)
+                        dragHoverTab = target
+                        // 只有滑块到达槽位并松手后才切换页面；页面滑动由 selectTab 触发，拖拽过程中页面保持不动
                         if (dragMoved && target != currentTab) {
                             selectTab(target)
                         } else if (dragMoved) {
-                            dragProgress(target.toFloat())
                             scope.launch { indicatorX.animateTo(indicatorLeftFor(target), FolmeNavSpring) }
                         }
                     },
                     onDragCancel = {
                         dragging = false
+                        dragHoverTab = currentTab
                         if (dragMoved && barWidthPx > 0f) {
-                            dragProgress(currentTab.toFloat())
                             scope.launch { indicatorX.animateTo(indicatorLeftFor(currentTab), FolmeNavSpring) }
                         }
                     },
@@ -266,9 +275,11 @@ fun LiquidGlassNavBar(
         }
 
         // ---------- 四个标签 ----------
+        // 非拖拽时高亮固定在 currentTab；拖拽中跟随滑块最近槽位，保证滑块与图标变色始终对应
+        val highlightedTab = if (dragging) dragHoverTab else currentTab
         Row(modifier = Modifier.fillMaxSize()) {
             NavLabels.forEachIndexed { index, label ->
-                val selected = currentTab == index
+                val selected = highlightedTab == index
                 val tint = if (selected) NavSelectedColor else NavUnselectedColor
                 val interaction = remember { MutableInteractionSource() }
                 Column(
