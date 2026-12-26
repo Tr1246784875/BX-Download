@@ -110,7 +110,6 @@ fun CloudScreen(
     var tip by remember { mutableStateOf<Pair<String, String>?>(null) }
     var settingsReq by remember { mutableStateOf<DownloadSettingsRequest?>(null) }
     var confirmLogout by remember { mutableStateOf<CloudDrive?>(null) }
-    var watchLoading by remember { mutableStateOf<String?>(null) }
     var scrollJob by remember { mutableStateOf<Job?>(null) }
     val cardTops = remember { HashMap<String, Int>() }
 
@@ -274,33 +273,6 @@ fun CloudScreen(
                 onTaskStarted()
             } catch (e: Exception) {
                 tip = "${d.title()} · 下载失败" to "「${f.name}」添加下载失败：\n${BxBridge.friendly(e)}\n\n${hintFor(d)}"
-            }
-        }
-    }
-
-    /** 在线观看网盘视频：获取带鉴权请求头的直链后交给应用内播放页。 */
-    fun watchCloudFile(ui: DriveUi, f: CloudFile) {
-        if (watchLoading != null) return
-        val d = ui.drive
-        val cookie = CloudAccounts.getCookie(context, d.id())
-        watchLoading = f.name.ifBlank { "视频" }
-        scope.launch {
-            try {
-                val link = withContext(Dispatchers.IO) { d.download(cookie, f) }
-                CloudAccounts.refreshCookie(context, d.id(), link.cookie)
-                watchLoading = null
-                BxBridge.openPlayer(
-                    context,
-                    link.url,
-                    f.name.ifBlank { "在线视频" },
-                    link.cookie,
-                    link.referer,
-                    link.userAgent,
-                )
-            } catch (e: Exception) {
-                watchLoading = null
-                tip = "${d.title()} · 无法播放" to
-                    "「${f.name}」获取播放地址失败：\n${BxBridge.friendly(e)}\n\n${hintFor(d)}"
             }
         }
     }
@@ -539,11 +511,6 @@ fun CloudScreen(
                                                     onClick = {
                                                         if (f.dir) enterFolder(ui, f) else confirmDownload(ui, f)
                                                     },
-                                                    onWatch = if (!f.dir && Util.isVideoName(f.name)) {
-                                                        { watchCloudFile(ui, f) }
-                                                    } else {
-                                                        null
-                                                    },
                                                 )
                                             }
                                         }
@@ -578,33 +545,13 @@ fun CloudScreen(
 
         Spacer(Modifier.height(10.dp))
         Tx(
-            text = "其他云盘（阿里云盘、天翼云盘、123 云盘等）：把它们的直链 / thunder:// 链接粘贴到「链接」页即可，支持在线观看和多线程加速。\n网盘文件列表与直链来自各网盘网页版接口，若官方调整接口或限制下载，App 会直接提示原因；不会破解会员限速。",
+            text = "其他云盘（阿里云盘、天翼云盘、123 云盘等）：把它们的直链 / thunder:// 链接粘贴到「链接」页即可，支持多线程加速下载。\n网盘文件列表与直链来自各网盘网页版接口，若官方调整接口或限制下载，App 会直接提示原因；不会破解会员限速。",
             color = BxColors.hint,
             size = 11,
             lineSpacingSp = 3,
         )
     }
 
-    watchLoading?.let { name ->
-        BxDialog(title = "正在打开视频", onDismiss = {}) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                QuadDotLoader(
-                    color = BxColors.primary,
-                    modifier = Modifier.size(width = 28.dp, height = 21.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Tx(
-                    text = "正在为「${BxBridge.shorten(name, 26)}」获取播放地址…",
-                    color = BxColors.text2,
-                    size = 13,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
     tip?.let { (title, msg) ->
         BxDialog(
             title = title,
@@ -650,7 +597,6 @@ private fun FileRow(
     file: CloudFile,
     dateFormat: SimpleDateFormat,
     onClick: () -> Unit,
-    onWatch: (() -> Unit)? = null,
 ) {
     val isVideo = !file.dir && Util.isVideoName(file.name)
     Row(
@@ -693,18 +639,6 @@ private fun FileRow(
                 onClick = onClick,
             )
         } else {
-            if (onWatch != null) {
-                BxOutlineButton(
-                    text = "观看",
-                    tint = BxColors.primary,
-                    bold = true,
-                    fontSize = 12,
-                    height = 29.dp,
-                    paddingH = 11.dp,
-                    onClick = onWatch,
-                )
-                Spacer(Modifier.width(6.dp))
-            }
             BxOutlineButton(
                 text = "下载",
                 tint = BxColors.primary,

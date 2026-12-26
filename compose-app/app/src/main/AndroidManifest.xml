@@ -34,9 +34,8 @@
         </activity>
 
         <activity
-            android:name=".VideoPlayerActivity"
+            android:name=".DouyinPreviewActivity"
             android:exported="false"
-            android:screenOrientation="sensor"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
 
         <activity

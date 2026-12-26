@@ -58,36 +58,6 @@ object BxBridge {
 
     fun manager(ctx: Context): TaskManager = TaskManager.get(ctx.applicationContext)
 
-    /** 打开应用内在线视频播放页；cookie / referer / userAgent 为空时使用默认请求头。 */
-    fun openPlayer(
-        ctx: Context,
-        url: String,
-        title: String?,
-        cookie: String? = null,
-        referer: String? = null,
-        userAgent: String? = null,
-    ) {
-        val i = Intent(ctx, VideoPlayerActivity::class.java)
-        i.putExtra(VideoPlayerActivity.EXTRA_URL, url)
-        i.putExtra(VideoPlayerActivity.EXTRA_TITLE, title?.takeIf { it.isNotBlank() } ?: nameFromUrl(url))
-        if (!cookie.isNullOrBlank()) i.putExtra(VideoPlayerActivity.EXTRA_COOKIE, cookie)
-        if (!referer.isNullOrBlank()) i.putExtra(VideoPlayerActivity.EXTRA_REFERER, referer)
-        if (!userAgent.isNullOrBlank()) i.putExtra(VideoPlayerActivity.EXTRA_UA, userAgent)
-        if (ctx !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        ctx.startActivity(i)
-    }
-
-    /** 从直链路径里取一个可读的文件名当播放页标题。 */
-    fun nameFromUrl(url: String): String {
-        return try {
-            val last = Uri.parse(url).lastPathSegment ?: ""
-            val name = Uri.decode(last).trim()
-            if (name.isEmpty()) "在线视频" else shorten(name, 60)
-        } catch (_: Throwable) {
-            "在线视频"
-        }
-    }
-
     /** 定时从 TaskManager 拉取最新任务快照，刷新 Compose 状态。 */
     fun refreshTasks(ctx: Context) {
         val tm = manager(ctx)
