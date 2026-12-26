@@ -1,6 +1,13 @@
 package com.bxdownload.compose
 
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -309,7 +318,13 @@ fun LinkScreen(
                         value = DraftState.links,
                         onValueChange = { DraftState.links = it },
                         hint = "粘贴视频直链、下载链接，或抖音分享链接 / 文案，每行一个",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .animateContentSize(
+                                animationSpec = tween(durationMillis = 260, easing = decelEasing(1.5f)),
+                                alignment = Alignment.TopStart,
+                            ),
                         minHeight = 84.dp,
                     )
                     Spacer(Modifier.width(8.dp))
@@ -356,8 +371,18 @@ fun LinkScreen(
             }
         }
 
-        // 普通链接解析结果卡片（在输入框下方，勾选后再点下载）
-        if (directLinks.isNotEmpty()) {
+        // 普通链接解析结果卡片（在输入框下方，带展开动画；勾选后再点下载）
+        AnimatedVisibility(
+            visible = directLinks.isNotEmpty(),
+            enter = expandVertically(
+                animationSpec = tween(durationMillis = 280, easing = decelEasing(1.5f)),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(animationSpec = tween(durationMillis = 200, delayMillis = 40)),
+            exit = shrinkVertically(
+                animationSpec = tween(durationMillis = 180, easing = decelEasing(1f)),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(animationSpec = tween(durationMillis = 120)),
+        ) {
             DirectResultCard(
                 links = directLinks,
                 problems = directProblems,
@@ -372,8 +397,19 @@ fun LinkScreen(
             )
         }
 
-        // 抖音解析结果卡片（解析中 / 失败 / 视频点击封面预览 / 图集双列）
-        if (dyUrl.isNotBlank() || dyLoading || dyItem != null || dyError.isNotBlank()) {
+        // 抖音解析结果卡片（展开动画；解析中 / 失败 / 视频点击封面预览 / 图集双列）
+        val showDouyinCard = dyUrl.isNotBlank() || dyLoading || dyItem != null || dyError.isNotBlank()
+        AnimatedVisibility(
+            visible = showDouyinCard,
+            enter = expandVertically(
+                animationSpec = tween(durationMillis = 280, easing = decelEasing(1.5f)),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(animationSpec = tween(durationMillis = 200, delayMillis = 40)),
+            exit = shrinkVertically(
+                animationSpec = tween(durationMillis = 180, easing = decelEasing(1f)),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(animationSpec = tween(durationMillis = 120)),
+        ) {
             DouyinResultCard(
                 loading = dyLoading,
                 item = dyItem,

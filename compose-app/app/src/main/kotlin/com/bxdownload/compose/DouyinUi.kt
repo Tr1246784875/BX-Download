@@ -1,6 +1,8 @@
 package com.bxdownload.compose
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,7 +62,12 @@ fun DouyinResultCard(
     BxCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp),
+            .padding(top = 12.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .animateContentSize(
+                animationSpec = tween(durationMillis = 260, easing = decelEasing(1.4f)),
+                alignment = Alignment.TopCenter,
+            ),
     ) {
         when {
             item != null -> {

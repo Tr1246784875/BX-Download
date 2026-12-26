@@ -3,13 +3,17 @@
 > 安卓网盘直链解析 + 多线程分段下载 + 抖音短视频 / 图集解析预览工具。当前主线为 **Jetpack Compose 版**，支持迅雷 / 夸克 / 百度 / UC 四大网盘文件浏览，任意直链与抖音分享链接的多线程加速下载。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v6.12.2--compose-4D8DFF" />
-  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-60-4D8DFF" />
+  <img alt="version" src="https://img.shields.io/badge/version-v6.12.3--compose-4D8DFF" />
+  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-61-4D8DFF" />
   <img alt="android" src="https://img.shields.io/badge/Android-8.0%2B-34D399" />
   <img alt="package" src="https://img.shields.io/badge/package-com.bxdownload.compose-7D8798" />
   <img alt="ui" src="https://img.shields.io/badge/UI-Jetpack%20Compose-22D3EE" />
   <img alt="license" src="https://img.shields.io/badge/仅限学习交流-不可传播-FBBF24" />
 </p>
+
+**BX下载 v6.12.3-compose** 在 v6.12.2 基础上新增展开动画：
+- 「解析」后出现的解析结果卡片（普通直链结果、抖音结果）带有**自顶部展开的入场动画**，消失时平滑收起；抖音卡片从解析中变为结果时高度平滑过渡；
+- 链接输入框不再生硬瞬间变高：输入多行 / 粘贴替换链接导致高度变化时，输入框以**平滑展开 / 收起动画**过渡。
 
 **BX下载 v6.12.2-compose** 在 v6.12.1 基础上继续优化：
 - 解析结果里的长链接只显示一行，超出部分用省略号省略；
@@ -76,7 +80,7 @@
 ## 📱 安装
 
 - 最新安装包见 [Releases](https://github.com/Tr1246784875/BX-Download/releases) 或仓库根目录 `BX下载.apk`。
-- 当前版本：`6.12.2-compose`（versionCode `60`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
+- 当前版本：`6.12.3-compose`（versionCode `61`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
 - 与旧 Java 版 `com.bxdownload` **包名不同，可同时安装**；同一 Compose 包名的新旧版本可直接覆盖安装并保留本机账号。
 - 当前为 debug 签名构建；首次安装需允许「安装未知来源应用」。
 
@@ -134,6 +138,7 @@ gradle :app:assembleDebug
 
 ## 📝 更新日志（节选）
 
+- **v6.12.3-compose**：解析结果出现时增加自顶部展开动画并平滑收起；链接输入框多行输入 / 粘贴替换时高度变化改为平滑展开 / 收起动画。
 - **v6.12.2-compose**：长链接显示省略下文；图集 ≥20 张默认只显示前 20 张并可点「显示剩余 N 张」展开；关于页作者下方新增 QQ 频道入口（pd83637046）。
 - **v6.12.1-compose**：抖音视频移除预览按钮改为点击封面预览；图集改为双列列表，支持单张下载、多选、全选与全部下载；粘贴按钮改为替换旧链接；「解析下载」改为「解析」，结果展示在下方，勾选后再点击下载。
 - **v6.12.0-compose**：删除在线视频观看功能（播放器 / 代理 / 网盘「观看」入口）；「链接」页新增抖音短视频 / 图集解析，自动展示封面标题作者，支持应用内预览与下载（无水印 1080p 视频、图集全部原图）。
