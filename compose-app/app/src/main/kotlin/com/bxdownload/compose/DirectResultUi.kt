@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * 普通链接解析结果卡片：点「解析」后把识别出的链接列在输入框下方，
+ * 普通链接解析结果卡片：自动解析后把识别出的链接列在输入框下方，
  * 每条可勾选 / 单独点「下载」，底部可一键「下载所选」。
  */
 @Composable

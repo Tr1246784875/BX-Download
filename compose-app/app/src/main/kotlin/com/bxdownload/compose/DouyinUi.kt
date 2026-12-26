@@ -1,6 +1,8 @@
 package com.bxdownload.compose
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -21,9 +23,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bxdownload.engine.DouyinParser
@@ -41,6 +47,7 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * 抖音解析结果卡片：
@@ -59,16 +66,21 @@ fun DouyinResultCard(
     onDownloadVideo: () -> Unit,
     onDownloadImages: (List<Int>) -> Unit,
 ) {
-    BxCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .animateContentSize(
+    // 图集卡片高度很大，展开 / 加载更多时不做整卡尺寸动画，避免重新测量整列图片造成卡顿；
+    // 短视频 / 解析中 / 失败卡片保留高度平滑过渡。
+    val isGallery = item?.gallery == true
+    val cardModifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 12.dp)
+        .clip(RoundedCornerShape(16.dp))
+        .then(
+            if (isGallery) Modifier
+            else Modifier.animateContentSize(
                 animationSpec = tween(durationMillis = 260, easing = decelEasing(1.4f)),
                 alignment = Alignment.TopCenter,
             ),
-    ) {
+        )
+    BxCard(modifier = cardModifier) {
         when {
             item != null -> {
                 if (item.gallery) {
@@ -278,11 +290,21 @@ private fun DouyinGalleryContent(
 ) {
     val images = item.images
     val count = images.size
-    val collapseLimit = 20
-    val hasMore = count > collapseLimit
-    var expanded by remember(item) { mutableStateOf(false) }
-    val visibleCount = if (hasMore && !expanded) collapseLimit else count
-    var selected by remember(item) { mutableStateOf(setOf<Int>()) }
+    val pageSize = 20
+    var visibleCount by remember(item) { mutableIntStateOf(minOf(count, pageSize)) }
+    val selectedState = remember(item) { mutableStateOf(setOf<Int>()) }
+    val selected = selectedState.value
+    val toggleSelection: (Int) -> Unit = remember {
+        { idx ->
+            val cur = selectedState.value
+            selectedState.value = if (idx in cur) cur - idx else cur + idx
+        }
+    }
+    val previewImage by rememberUpdatedState(onPreviewImage)
+    val previewAt: (Int) -> Unit = remember { { idx -> previewImage(idx) } }
+    val downloadImages by rememberUpdatedState(onDownloadImages)
+    val downloadAt: (Int) -> Unit = remember { { idx -> downloadImages(listOf(idx)) } }
+    val remaining = count - visibleCount
 
     Column(
         modifier = Modifier
@@ -300,7 +322,7 @@ private fun DouyinGalleryContent(
             }
             Spacer(Modifier.width(8.dp))
             Tx(
-                text = if (hasMore && !expanded) "共 $count 张原图，当前显示前 $visibleCount 张"
+                text = if (remaining > 0) "共 $count 张原图，已显示 $visibleCount 张"
                 else "共 $count 张原图",
                 color = BxColors.hint,
                 size = 11,
@@ -339,7 +361,7 @@ private fun DouyinGalleryContent(
                 bold = true,
                 maxLines = 1,
                 modifier = Modifier.pressClickable {
-                    selected = if (allSelected) emptySet() else (0 until count).toSet()
+                    selectedState.value = if (allSelected) emptySet() else (0 until count).toSet()
                 }.padding(horizontal = 4.dp, vertical = 3.dp),
             )
         }
@@ -352,7 +374,7 @@ private fun DouyinGalleryContent(
         )
         Spacer(Modifier.height(11.dp))
 
-        // 双列：每行两张；20 张及以上先只显示前 20 张，点「显示剩余」再展开
+        // 双列：每行两张；每次最多显示 20 张，点按钮再追加 20 张，直到全部显示
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             var rowStart = 0
             while (rowStart < visibleCount) {
@@ -364,18 +386,17 @@ private fun DouyinGalleryContent(
                     for (col in 0..1) {
                         val idx = rowStart + col
                         if (idx < visibleCount) {
-                            val isSel = idx in selected
-                            DouyinGridCell(
-                                index = idx,
-                                url = images[idx],
-                                selected = isSel,
-                                modifier = Modifier.weight(1f),
-                                onToggle = {
-                                    selected = if (isSel) selected - idx else selected + idx
-                                },
-                                onPreview = { onPreviewImage(idx) },
-                                onDownload = { onDownloadImages(listOf(idx)) },
-                            )
+                            key(idx) {
+                                DouyinGridCell(
+                                    index = idx,
+                                    url = images[idx],
+                                    selected = idx in selected,
+                                    modifier = Modifier.weight(1f),
+                                    onToggle = toggleSelection,
+                                    onPreview = previewAt,
+                                    onDownload = downloadAt,
+                                )
+                            }
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
@@ -385,17 +406,21 @@ private fun DouyinGalleryContent(
             }
         }
 
-        if (hasMore && !expanded) {
+        if (remaining > 0) {
             Spacer(Modifier.height(10.dp))
+            val nextCount = minOf(pageSize, remaining)
             BxOutlineButton(
-                text = "显示剩余 ${count - visibleCount} 张",
+                text = if (remaining > pageSize) "再显示 $nextCount 张（剩余 $remaining 张）"
+                else "显示剩余 $nextCount 张",
                 modifier = Modifier.fillMaxWidth(),
                 tint = BxColors.primary,
                 bold = true,
                 fontSize = 13,
                 height = 40.dp,
                 paddingH = 0.dp,
-                onClick = { expanded = true },
+                onClick = {
+                    visibleCount = minOf(count, visibleCount + pageSize)
+                },
             )
         }
 
@@ -436,21 +461,26 @@ private fun DouyinGridCell(
     url: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
-    onToggle: () -> Unit,
-    onPreview: () -> Unit,
-    onDownload: () -> Unit,
+    onToggle: (Int) -> Unit,
+    onPreview: (Int) -> Unit,
+    onDownload: (Int) -> Unit,
 ) {
+    val density = LocalDensity.current
+    val targetPx = remember(density.density) {
+        (180f * density.density).roundToInt().coerceIn(300, 480)
+    }
     Box(
         modifier = modifier
             .aspectRatio(0.78f)
             .clip(RoundedCornerShape(14.dp))
             .background(BxColors.surface2)
-            .pressClickable { onPreview() },
+            .pressClickable { onPreview(index) },
     ) {
         RemoteBitmapImage(
             url = url,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
+            targetWidthPx = targetPx,
         )
         // 底部渐变，托住下载按钮
         Box(
@@ -467,7 +497,7 @@ private fun DouyinGridCell(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .size(38.dp)
-                .pressClickable { onToggle() },
+                .pressClickable { onToggle(index) },
             contentAlignment = Alignment.Center,
         ) {
             val circle = RoundedCornerShape(999.dp)
@@ -505,7 +535,7 @@ private fun DouyinGridCell(
                 .padding(6.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(Color(0xE63482FF))
-                .pressClickable { onDownload() }
+                .pressClickable { onDownload(index) }
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
             Tx(text = "下载", color = Color.White, size = 11, bold = true, maxLines = 1)
@@ -513,16 +543,47 @@ private fun DouyinGridCell(
     }
 }
 
-/** 极简远程图片：用 HttpURLConnection 拉字节 + BitmapFactory 解码（不引第三方图片库）。 */
+/**
+ * 极简远程图片加载：HttpURLConnection 拉字节 + BitmapFactory 按目标宽度降采样解码。
+ * - 内存 LruCache 复用已解码缩略图，避免重组 / 再次显示时重复下载与解码；
+ * - 限制同时解码 / 下载的并发数，避免图集一次加载多张时抢占 CPU 与网络造成掉帧；
+ * - 按显示宽度计算 inSampleSize，不再把 1080p 原图整张解码进内存。
+ */
+private const val DEFAULT_IMAGE_TARGET_PX = 480
+
+private object RemoteBitmapCache {
+    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024L / 6L)
+        .coerceIn(16L * 1024L, 48L * 1024L)
+        .toInt()
+    private val cache = object : LruCache<String, ImageBitmap>(maxKb) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            val bytes = value.width.toLong() * value.height.toLong() * 4L
+            return (bytes / 1024L).toInt().coerceAtLeast(1)
+        }
+    }
+
+    fun get(key: String): ImageBitmap? = cache.get(key)
+    fun put(key: String, value: ImageBitmap) {
+        cache.put(key, value)
+    }
+}
+
+private val imageLoadDispatcher = Dispatchers.IO.limitedParallelism(4)
+
 @Composable
 fun RemoteBitmapImage(
     url: String,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    targetWidthPx: Int = DEFAULT_IMAGE_TARGET_PX,
 ) {
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, url) {
-        value = withContext(Dispatchers.IO) {
-            loadRemoteBitmap(url)
+    val cacheKey = "$url@$targetWidthPx"
+    val cached = remember(cacheKey) { RemoteBitmapCache.get(cacheKey) }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cached, cacheKey) {
+        if (value == null) {
+            value = withContext(imageLoadDispatcher) {
+                loadRemoteBitmap(url, targetWidthPx)
+            }
         }
     }
     val bmp = bitmap
@@ -538,20 +599,33 @@ fun RemoteBitmapImage(
     }
 }
 
-private fun loadRemoteBitmap(url: String): ImageBitmap? {
+private fun loadRemoteBitmap(url: String, targetWidthPx: Int): ImageBitmap? {
     if (url.isBlank()) return null
+    val target = targetWidthPx.coerceIn(160, 720)
+    val cacheKey = "$url@$target"
+    RemoteBitmapCache.get(cacheKey)?.let { return it }
     var c: HttpURLConnection? = null
     return try {
         c = URL(url).openConnection() as HttpURLConnection
         c.instanceFollowRedirects = true
-        c.connectTimeout = 12000
+        c.connectTimeout = 10000
         c.readTimeout = 15000
         c.setRequestProperty("User-Agent", DouyinParser.UA)
         c.setRequestProperty("Referer", DouyinParser.REFERER)
         c.setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
         val bytes = c.inputStream.use { it.readBytes() }
-        if (bytes.isEmpty()) null
-        else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        if (bytes.isEmpty()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val sample = calcInSampleSize(bounds.outWidth, bounds.outHeight, target)
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        val image = bmp.asImageBitmap()
+        RemoteBitmapCache.put(cacheKey, image)
+        image
     } catch (_: Throwable) {
         null
     } finally {
@@ -560,6 +634,17 @@ private fun loadRemoteBitmap(url: String): ImageBitmap? {
         } catch (_: Throwable) {
         }
     }
+}
+
+/** 按目标展示宽度计算 2 的幂降采样倍数，竖向长图同时限制高度，避免单张图占用过大内存。 */
+private fun calcInSampleSize(width: Int, height: Int, targetWidthPx: Int): Int {
+    if (width <= 0 || height <= 0) return 1
+    val targetHeightPx = (targetWidthPx * 1.35f).roundToInt()
+    var sample = 1
+    while (width / (sample * 2) >= targetWidthPx || height / (sample * 2) >= targetHeightPx) {
+        sample *= 2
+    }
+    return sample
 }
 
 private fun fmtDouyinDuration(ms: Long): String {

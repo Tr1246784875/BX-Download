@@ -45,7 +45,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** 链接页：问候时钟 + 粘贴解析卡片（普通直链解析出结果后选择下载；抖音自动解析预览下载）。 */
+/** 链接页：问候时钟 + 粘贴自动解析卡片（普通直链与抖音链接均自动解析，结果选择后再下载）。 */
 @Composable
 fun LinkScreen(
     scrollState: LazyListState,
@@ -237,44 +237,48 @@ fun LinkScreen(
         }
     }
 
-    /** 点「解析」：普通链接只把识别结果列到下方，等用户选择后再点下载；抖音链接则解析并展示结果卡片。 */
-    fun parseClick() {
+    /**
+     * 输入框内容变化时自动解析（不再需要「解析」按钮）：
+     * - 抖音链接：防抖后自动解析并展示下方卡片；
+     * - 普通链接：防抖后自动识别直链并展示下方结果卡片，不自动开始下载；
+     * - 清空输入或链接切换时，先收起旧结果并取消未完成的解析。
+     */
+    LaunchedEffect(DraftState.links, DraftState.code) {
         val text = DraftState.links
-        if (DouyinParser.containsDouyinLink(text)) {
-            // 抖音链接：清掉普通链接结果，重新解析并显示在下方（不自动下载）
+        if (directLinks.isNotEmpty() || directProblems.isNotEmpty() || directSelected.isNotEmpty()) {
             directLinks = emptyList()
             directProblems = emptyList()
             directSelected = emptySet()
-            val url = DouyinParser.findDouyinUrl(text)
-            if (url.isEmpty()) {
-                tip = "提示" to "没有找到抖音链接，请粘贴抖音分享链接或整段分享文案。"
-                return
-            }
-            parseDouyin(url, 0L)
-            hideKeyboardAndFocus()
-            return
         }
-        // 非抖音：先清空旧结果，再解析普通直链
-        directLinks = emptyList()
-        directProblems = emptyList()
-        directSelected = emptySet()
-        clearDouyin()
+
+        val dyFound = DouyinParser.findDouyinUrl(text)
+        if (DouyinParser.containsDouyinLink(text)) {
+            if (dyFound.isEmpty()) {
+                clearDouyin()
+            } else if (dyFound != dyUrl || (dyItem == null && dyError.isEmpty() && !dyLoading)) {
+                parseDouyin(dyFound, 450L)
+            }
+            return@LaunchedEffect
+        }
+
+        if (dyUrl.isNotEmpty() || dyItem != null || dyError.isNotEmpty() || dyLoading) clearDouyin()
+        if (text.isBlank()) return@LaunchedEffect
 
         var code = DraftState.code.trim()
         if (code.isEmpty()) {
             val auto = BxBridge.extractCode(text)
             if (auto.isNotEmpty()) {
                 code = auto
-                DraftState.code = code
+                DraftState.code = auto // 会触发本 LaunchedEffect 以新提取码重新解析
             }
         }
-        val res = LinkParser.parseLinks(text)
-        if (res.links.isEmpty()) {
-            val msg = if (res.problems.isNotEmpty()) BxBridge.joinLines(res.problems, 8)
-            else "请先在上面的输入框里粘贴视频直链或下载链接（每行一个）。"
-            tip = "提示" to msg
-            return
-        }
+
+        delay(450L)
+
+        val res = withContext(Dispatchers.IO) {
+            runCatching { LinkParser.parseLinks(text) }.getOrNull()
+        } ?: return@LaunchedEffect
+        if (DraftState.links != text || res.links.isEmpty()) return@LaunchedEffect
         if (code.isNotEmpty()) {
             for (i in res.links.indices) {
                 res.links[i] = LinkParser.attachCode(res.links[i], code)
@@ -283,22 +287,6 @@ fun LinkScreen(
         directLinks = res.links
         directProblems = res.problems
         directSelected = res.links.indices.toSet()
-        hideKeyboardAndFocus()
-    }
-
-    /** 输入框里的链接变化时：清空旧的普通解析结果；抖音链接自动防抖解析，去掉抖音链接就清空卡片。 */
-    LaunchedEffect(DraftState.links) {
-        if (directLinks.isNotEmpty() || directProblems.isNotEmpty() || directSelected.isNotEmpty()) {
-            directLinks = emptyList()
-            directProblems = emptyList()
-            directSelected = emptySet()
-        }
-        val url = DouyinParser.findDouyinUrl(DraftState.links)
-        if (url.isEmpty()) {
-            if (dyUrl.isNotEmpty() || dyItem != null || dyError.isNotEmpty() || dyLoading) clearDouyin()
-        } else if (url != dyUrl || (dyItem == null && dyError.isEmpty() && !dyLoading)) {
-            parseDouyin(url, 450L)
-        }
     }
 
     EdgeBlurLazyColumn(
@@ -347,27 +335,15 @@ fun LinkScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BxTextField(
-                        value = DraftState.code,
-                        onValueChange = { DraftState.code = it },
-                        hint = "提取码",
-                        singleLine = true,
-                        height = 50.dp,
-                        maxLength = 8,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    BxPrimaryButton(
-                        text = "解析",
-                        modifier = Modifier.weight(1.5f),
-                        height = 50.dp,
-                        paddingH = 0.dp,
-                        corner = 16.dp,
-                        fontSize = 16,
-                        onClick = { parseClick() },
-                    )
-                }
+                BxTextField(
+                    value = DraftState.code,
+                    onValueChange = { DraftState.code = it },
+                    hint = "提取码（可选，粘贴内容含提取码时会自动识别）",
+                    singleLine = true,
+                    height = 50.dp,
+                    maxLength = 8,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -434,7 +410,7 @@ fun LinkScreen(
             Column(modifier = Modifier.padding(14.dp)) {
                 Tx(text = "支持 http / https 直链、thunder:// 专用链与抖音分享链接", color = BxColors.text2, size = 13, bold = true)
                 Tx(
-                    text = "· 点「📋」粘贴时，会用剪贴板里的新链接直接替换输入框里的旧链接\n· 点「解析」后结果会显示在下方：直链可勾选后点「下载所选」或单条「下载」；抖音视频点击封面即可预览、点「下载视频」下载，图集以双列展示，可单张下载、勾选多张或全部下载\n· 下载任务与实时进度在底部「下载」页查看；网盘文件先到「网盘」页登录后浏览",
+                    text = "· 点「📋」粘贴会直接替换输入框里的旧链接；输入或粘贴链接后自动解析，无需再点按钮\n· 解析结果会自动显示在下方：直链可勾选后点「下载所选」或单条「下载」；抖音视频点击封面即可预览、点「下载视频」下载；图集以双列展示（每页 20 张，可继续加载），支持单张下载、勾选多张或全部下载\n· 下载任务与实时进度在底部「下载」页查看；网盘文件先到「网盘」页登录后浏览",
                     color = BxColors.hint,
                     size = 12,
                     lineSpacingSp = 3,
