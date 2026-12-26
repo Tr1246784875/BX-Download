@@ -1,28 +1,39 @@
 # BX下载
 
-> 安卓网盘直链解析 + 多线程分段下载工具。当前主线为 **Jetpack Compose 版**，支持迅雷 / 夸克 / 百度 / UC 四大网盘文件浏览，以及任意直链的多线程加速下载。
+> 安卓网盘直链解析 + 多线程分段下载 + 在线视频观看工具。当前主线为 **Jetpack Compose 版**，支持迅雷 / 夸克 / 百度 / UC 四大网盘文件浏览、视频在线观看，以及任意直链的多线程加速下载。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v6.10.2--compose-4D8DFF" />
-  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-54-4D8DFF" />
+  <img alt="version" src="https://img.shields.io/badge/version-v6.11.0--compose-4D8DFF" />
+  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-55-4D8DFF" />
   <img alt="android" src="https://img.shields.io/badge/Android-8.0%2B-34D399" />
   <img alt="package" src="https://img.shields.io/badge/package-com.bxdownload.compose-7D8798" />
   <img alt="ui" src="https://img.shields.io/badge/UI-Jetpack%20Compose-22D3EE" />
   <img alt="license" src="https://img.shields.io/badge/仅限学习交流-不可传播-FBBF24" />
 </p>
 
-**BX下载 v6.10.2-compose** 是一次完整的界面与交互重写：纯黑底色、灰色无描边圆角卡片、悬浮无底色大标题顶栏、顶部 128dp 渐进模糊、Miuix 液态玻璃悬浮胶囊底栏，以及带弹簧与全屏均匀磨砂的 Miuix 风格弹窗。业务层沿用并增强了原生 Java 下载引擎与网盘接口。
+**BX下载 v6.11.0-compose** 在 v6.10 的 Miuix 风格界面基础上，将底部导航调整为 **链接 / 网盘 / 下载 / 关于** 四栏，把原来的直链下载输入拆为独立的「链接」页和「下载」任务页，并新增 **网盘与直链视频在线观看**（应用内播放器 + 本机流代理）。纯黑底色、灰色无描边圆角卡片、悬浮无底色大标题顶栏、顶部 128dp 渐进模糊、Miuix 液态玻璃悬浮胶囊底栏，以及带弹簧与全屏均匀磨砂的 Miuix 风格弹窗均保留。
 
 ---
 
 ## ✨ 功能特性
 
-### ⬇ 直链下载（下载页）
+### 🔗 链接页（第一页，原「直链下载」页）
 - 粘贴任意云盘直链 / `thunder://` 链接（每行一个，支持批量）或分享页链接并填写提取码，自动识别。
+- 页面底部有 **「▶ 在线观看视频」**：对视频直链直接打开应用内播放器，不创建下载任务；多条链接默认播放第一条。
+- 网盘分享页面（如 `pan.baidu.com/s/...`）不是视频直链，会提示先到「网盘」页转存后观看。
+- 首页大时钟 + 按时段变化的问候语；点「▶ 解析下载」选择线程数后自动跳到「下载」页。
 - **多线程分段下载**：线程数可选「自动 / 4 / 8 / 12 / 16 / 24 / 32 / 48 / 64 / 128 / 256 / 512」，`MAX_CONNECTIONS = 512`。
-- 任务卡片实时显示**进度、速度、剩余时间**，轮询版本号 `TaskState.rev` 驱动重组，避免「一直显示解析中」。
-- 下载完成自动保存到系统「下载」文件夹并弹通知；下载历史记录可回填重下、一键清空。
-- 首页大时钟 + 按时段变化的问候语；顶栏「历史」入口。
+
+### ⬇ 下载页（第三页，任务列表）
+- 只展示下载任务，不再和直链输入混在一起：顶部总览显示下载中数量与总速度，任务卡实时显示**进度、速度、剩余时间**，轮询版本号 `TaskState.rev` 驱动重组，避免「一直显示解析中」。
+- 支持暂停 / 继续 / 取消 / 移除；下载完成自动保存到系统「下载」文件夹并弹通知，点「打开」调用系统应用。
+- 顶栏「历史」查看下载历史，点击记录可回填到「链接」页，或一键清空。
+
+### ▶ 在线视频观看（v6.11.0）
+- **网盘视频**：文件列表中视频扩展名（mp4 / m4v / mkv / mov / webm / flv / ts / 3gp / avi / rmvb / wmv / m2ts / mpg / mpeg）会显示「观看」+「下载」两个按钮，点「观看」解析直链并在应用内播放。
+- **链接视频**：在「链接」页点「▶ 在线观看视频」直接播放视频直链（含 `thunder://` 解码后的地址）。
+- **本机流代理** `VideoProxyServer`：只监听 `127.0.0.1` 临时端口，自动为系统播放器补上 Cookie / Referer / UA；透传 Range（可拖动进度）、手动跟随 301/302/303/307/308 重定向、自动改写 m3u8 子列表 / 分片 / 密钥 URI。
+- **应用内播放器** `VideoPlayerActivity`：SurfaceView + 系统 MediaPlayer，自绘播放 / 暂停、进度条点击与拖动、时间显示、缓冲提示、控制层自动隐藏、横竖屏旋转（保留进度）、切后台暂停、失败原因提示（403/404/过期/网页返回/不支持编码等）。
 
 ### ☁ 我的网盘（网盘页）
 - 支持 **迅雷网盘 / 夸克网盘 / 百度网盘 / UC 网盘**，卡片显示已用 / 总共 / 剩余容量。
@@ -32,7 +43,7 @@
 - **百度网盘**：`BDUSS` 与 `BDUSS_BFESS` 自动互相补全；登录失效自动取最新 cookie 重试。
 - 登录页使用电脑版 UA + 宽视口，支持双指缩放；账号信息只保存在本机。
 
-### 🎨 界面与动效（v6.9.x–v6.10.x）
+### 🎨 界面与动效（v6.9.x–v6.11.x）
 - **顶栏**：34sp 悬浮大标题，滚动联动上移 22dp、缩放至 0.78、保持不透明；页面切换高度统一。
 - **渐进模糊**：顶部 128dp 模糊层，`14dp → 9dp → 0dp` 随滚动分段衰减，低版本（API ≤ 33）自动回退为 128dp 透明渐变。
 - **底部导航**：悬浮胶囊（高 64dp、左右边距 16dp、底边距 12dp），液态玻璃模糊 + 指示圆珠位移 + 阻尼回弹。
@@ -42,18 +53,19 @@
 ### 🛠 近期修复
 - 修复切页黑底遮挡 / 页面空白（调整 `graphicsLayer` 与 `background` 顺序）。
 - 修复网盘列表展开抖动 / 闪屏（卷帘门高度与内容同步）。
-- 修复关于页顶栏高度错位（三页统一 34sp 大标题与安全区）。
+- 修复关于页顶栏高度错位（四页统一 34sp 大标题与安全区）。
 - 修复迅雷冷启动加载失败：组件未就绪自动重载，登录态失效自动静默重登并刷新网盘页。
 - 修复下载任务进度卡在「解析中」：`TaskState.rev` 驱动重组，实时刷新速度与进度。
 - 网盘下载任务创建后自动跳回下载页；冷启动时钟按分钟刷新、状态隔离减少重组。
 - 应用名称改为「BX下载」，并加入自适应启动图标（黑白云朵下载箭头）。
+- v6.11.0：导航改为 链接 / 网盘 / 下载 / 关于 四栏，输入页与任务页拆分，新增网盘 / 直链在线视频观看。
 
 ---
 
 ## 📱 安装
 
 - 最新安装包见 [Releases](https://github.com/Tr1246784875/BX-Download/releases) 或仓库根目录 `BX下载.apk`。
-- 当前版本：`6.10.2-compose`（versionCode `54`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
+- 当前版本：`6.11.0-compose`（versionCode `55`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
 - 与旧 Java 版 `com.bxdownload` **包名不同，可同时安装**；同一 Compose 包名的新旧版本可直接覆盖安装并保留本机账号。
 - 当前为 debug 签名构建；首次安装需允许「安装未知来源应用」。
 
@@ -64,8 +76,10 @@
 ```text
 compose-app/                最新 Jetpack Compose 主线源码
   app/src/main/kotlin/com/bxdownload/compose/
-    MainActivity.kt         主框架 / 三页切换 / 顶栏 / 冷启动恢复
-    DownloadScreen.kt       下载页 / 任务卡片 / 线程设置弹窗
+    MainActivity.kt         主框架 / 四页切换 / 顶栏 / 冷启动恢复
+    LinkScreen.kt           链接页（直链输入 / 解析下载 / 在线观看）
+    DownloadScreen.kt       下载页（任务列表 / 任务卡片 / 线程设置弹窗）
+    VideoPlayerActivity.kt  在线视频播放页（控制条 / 进度条 / 横竖屏）
     CloudScreen.kt          网盘页 / 卷帘门展开 / 文件列表
     AboutScreen.kt          关于页
     LiquidGlassNavBar.kt    液态玻璃悬浮胶囊底栏
@@ -73,6 +87,7 @@ compose-app/                最新 Jetpack Compose 主线源码
     Theme.kt / BxBridge.kt  主题、弹窗、MiuiX 卡片与原生桥接
   app/src/main/java/com/bxdownload/
     cloud/                  迅雷 / 夸克 / 百度 / UC 网盘接口
+    video/                  VideoProxyServer：本机视频流代理（Range / 重定向 / m3u8）
     engine/                 多线程下载引擎
     XunleiWeb.java          迅雷隐藏 WebView runtime
     TaskManager.java / DownloadService.java / ...
@@ -106,6 +121,7 @@ gradle :app:assembleDebug
 
 ## 📝 更新日志（节选）
 
+- **v6.11.0-compose**：新增网盘与直链视频在线观看；底栏改为 链接 / 网盘 / 下载 / 关于 四栏；原「直链下载」更名为「链接」，下载任务独立成「下载」页。
 - **v6.10.2-compose**：新增自适应应用图标，应用名改为「BX下载」。
 - **v6.10.1-compose**：迅雷冷启动自动重新登录、续期 token 并刷新网盘页。
 - **v6.10.0-compose**：修复迅雷冷启动偶发加载失败，增强 webpack 模块检测与自动重试。

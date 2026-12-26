@@ -120,8 +120,9 @@ private fun BxApp() {
     val navBackdrop = if (blurSupported) rememberLayerBackdrop() else null
     val dialogBackdrop = if (blurSupported) rememberLayerBackdrop() else null
 
-    val downloadScroll = rememberLazyListState()
+    val linkScroll = rememberLazyListState()
     val cloudScroll = rememberLazyListState()
+    val downloadScroll = rememberLazyListState()
     val aboutScroll = rememberLazyListState()
 
     // 生命周期：回到前台时检查剪贴板 / 刷新关于页
@@ -136,7 +137,7 @@ private fun BxApp() {
     }
     LaunchedEffect(resumeTick) {
         if (currentTab == 0) BxBridge.checkClipboardOnce(context)
-        if (currentTab == 2) aboutRefreshKey++
+        if (currentTab == 3) aboutRefreshKey++
     }
 
     // 任务状态轮询：有任务时 250ms 刷新进度/网速，空闲时 800ms 降低开销
@@ -171,7 +172,7 @@ private fun BxApp() {
         val prev = currentTab
         currentTab = idx
         if (prev != idx) {
-            if (idx == 2) aboutRefreshKey++
+            if (idx == 3) aboutRefreshKey++
             if (pageWidthPx > 0) {
                 pagerJob?.cancel()
                 pagerJob = scope.launch {
@@ -227,14 +228,15 @@ private fun BxApp() {
     val headerThreshold = with(density) { 84.dp.toPx() }
     fun headerE(): Float {
         val offset = when (currentTab) {
-            0 -> downloadScroll.firstVisibleItemScrollOffset
+            0 -> linkScroll.firstVisibleItemScrollOffset
             1 -> cloudScroll.firstVisibleItemScrollOffset
+            2 -> downloadScroll.firstVisibleItemScrollOffset
             else -> aboutScroll.firstVisibleItemScrollOffset
         }
         val t = (offset / headerThreshold).coerceIn(0f, 1f)
         return 1f - (1f - t).pow(2.2f)
     }
-    val titles = listOf("直链下载", "我的网盘", "关于")
+    val titles = listOf("链接", "网盘", "下载", "关于")
 
     CompositionLocalProvider(LocalDialogBackdrop provides dialogBackdrop) {
     Box(
@@ -243,7 +245,7 @@ private fun BxApp() {
             .background(BxColors.bg)
             .then(if (dialogBackdrop != null) Modifier.layerBackdrop(dialogBackdrop) else Modifier),
     ) {
-            // 三页并排预加载，横向平移切换（280ms 减速），页面不销毁，不闪黑。
+            // 四页并排预加载，横向平移切换（280ms 减速），页面不销毁，不闪黑。
             // Android 13+ 时由 Miuix layerBackdrop 把页面内容录进 backdrop 层供底栏采样；
             // 模糊消费端 textureBlur 只生成底栏胶囊区域的小图层，不整屏模糊。
             Box(
@@ -262,9 +264,9 @@ private fun BxApp() {
                         .graphicsLayer { translationX = -pagerOffset.value }
                         .background(BxColors.bg),
                 ) {
-                    DownloadScreen(
-                        scrollState = downloadScroll,
-                        onOpenHistory = { showHistory = true },
+                    LinkScreen(
+                        scrollState = linkScroll,
+                        onTaskStarted = { selectTab(2) },
                     )
                 }
                 if (deferredPagesReady || currentTab == 1) {
@@ -283,7 +285,7 @@ private fun BxApp() {
                                         .putExtra(WebLoginActivity.EXTRA_DRIVE, d.id()),
                                 )
                             },
-                            onTaskStarted = { selectTab(0) },
+                            onTaskStarted = { selectTab(2) },
                         )
                     }
                 }
@@ -292,6 +294,18 @@ private fun BxApp() {
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { translationX = pageWidthPx * 2f - pagerOffset.value }
+                            .background(BxColors.bg),
+                    ) {
+                        DownloadScreen(
+                            scrollState = downloadScroll,
+                        )
+                    }
+                }
+                if (deferredPagesReady || currentTab == 3) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { translationX = pageWidthPx * 3f - pagerOffset.value }
                             .background(BxColors.bg),
                     ) {
                         AboutScreen(
@@ -336,7 +350,7 @@ private fun BxApp() {
                         bold = true,
                         maxLines = 1,
                     )
-                    if (currentTab != 2) {
+                    if (currentTab != 3) {
                         Box(
                             modifier = Modifier
                                 .pressClickable { showHistory = true }
@@ -376,7 +390,7 @@ private fun BxApp() {
                     DraftState.links = if (cur.isEmpty()) url else url + "\n" + cur
                     DraftState.code = BxBridge.extractCode(url)
                     selectTab(0)
-                    scope.launch { downloadScroll.animateScrollToItem(0) }
+                    scope.launch { linkScroll.animateScrollToItem(0) }
                 },
                 onCleared = {
                     scope.launch { BxBridge.clearHistory(context) }

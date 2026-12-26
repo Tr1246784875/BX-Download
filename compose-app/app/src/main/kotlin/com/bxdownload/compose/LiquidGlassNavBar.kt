@@ -89,12 +89,15 @@ private val NavUnselectedColor = Color(0xFFEDEDEF)
 private val NavFallbackGlassColor = Color(0xE61C1C1E)
 private val NavIndicatorColor = Color(0x24FFFFFF)
 
-private val NavLabels = listOf("下载", "网盘", "关于")
+private val NavLabels = listOf("链接", "网盘", "下载", "关于")
 private val NavIcons = listOf(
-    R.drawable.ic_tab_download,
+    R.drawable.ic_tab_link,
     R.drawable.ic_tab_cloud,
+    R.drawable.ic_tab_download,
     R.drawable.ic_tab_about,
 )
+private val NavCount = NavLabels.size
+private val NavMaxIndex = NavCount - 1
 
 /**
  * Folme 风格弹簧：重阻尼、无循环回弹；visibilityThreshold=0.5f 让弹簧提前收敛（减少动画帧数）。
@@ -144,7 +147,7 @@ fun LiquidGlassNavBar(
     var dragMoved by remember { mutableStateOf(false) }
 
     val padPx = with(density) { 4.dp.toPx() }
-    fun tabWidthPx() = barWidthPx / 3f
+    fun tabWidthPx() = barWidthPx / NavCount.toFloat()
     fun indicatorLeftFor(index: Int) = index * tabWidthPx() + padPx
     fun indicatorWidth() = (tabWidthPx() - padPx * 2f).coerceAtLeast(0f)
 
@@ -187,19 +190,19 @@ fun LiquidGlassNavBar(
                         dragMoved = true
                         dragTotal += dragAmount
                         val minLeft = indicatorLeftFor(0)
-                        val maxLeft = indicatorLeftFor(2)
+                        val maxLeft = indicatorLeftFor(NavMaxIndex)
                         val newLeft = (dragStartLeft + dragTotal).coerceIn(minLeft, maxLeft)
                         // 只更新 Animatable（layer 阶段读取），不触发重组
                         scope.launch { indicatorX.snapTo(newLeft) }
-                        val progress = ((newLeft - minLeft) / tabWidthPx()).coerceIn(0f, 2f)
+                        val progress = ((newLeft - minLeft) / tabWidthPx()).coerceIn(0f, NavMaxIndex.toFloat())
                         dragProgress(progress)
                     },
                     onDragEnd = {
                         dragging = false
                         if (barWidthPx <= 0f) return@detectHorizontalDragGestures
                         val progress = ((indicatorX.value - indicatorLeftFor(0)) / tabWidthPx())
-                            .coerceIn(0f, 2f)
-                        val target = progress.roundToInt().coerceIn(0, 2)
+                            .coerceIn(0f, NavMaxIndex.toFloat())
+                        val target = progress.roundToInt().coerceIn(0, NavMaxIndex)
                         if (dragMoved && target != currentTab) {
                             selectTab(target)
                         } else if (dragMoved) {
@@ -262,7 +265,7 @@ fun LiquidGlassNavBar(
             )
         }
 
-        // ---------- 三个标签 ----------
+        // ---------- 四个标签 ----------
         Row(modifier = Modifier.fillMaxSize()) {
             NavLabels.forEachIndexed { index, label ->
                 val selected = currentTab == index

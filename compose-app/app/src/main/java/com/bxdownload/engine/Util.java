@@ -221,6 +221,10 @@ public final class Util {
         MIME.put("ts", "video/mp2t");
         MIME.put("rmvb", "video/vnd.rn-realvideo");
         MIME.put("3gp", "video/3gpp");
+        MIME.put("wmv", "video/x-ms-wmv");
+        MIME.put("m2ts", "video/mp2t");
+        MIME.put("mpg", "video/mpeg");
+        MIME.put("mpeg", "video/mpeg");
         MIME.put("mp3", "audio/mpeg");
         MIME.put("m4a", "audio/mp4");
         MIME.put("flac", "audio/flac");
@@ -248,6 +252,33 @@ public final class Util {
         MIME.put("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation");
         MIME.put("torrent", "application/x-bittorrent");
         MIME.put("iso", "application/octet-stream");
+    }
+
+    /** 是否是可以在线播放的视频文件扩展名（实际能否解码由系统播放器决定）。 */
+    public static boolean isVideoName(String name) {
+        if (name == null) return false;
+        int i = name.lastIndexOf('.');
+        if (i <= 0) return false;
+        String ext = name.substring(i + 1).toLowerCase(Locale.ROOT);
+        switch (ext) {
+            case "mp4":
+            case "m4v":
+            case "mkv":
+            case "mov":
+            case "webm":
+            case "flv":
+            case "ts":
+            case "3gp":
+            case "avi":
+            case "rmvb":
+            case "wmv":
+            case "m2ts":
+            case "mpg":
+            case "mpeg":
+                return true;
+            default:
+                return false;
+        }
     }
 
     public static String guessMime(String name) {

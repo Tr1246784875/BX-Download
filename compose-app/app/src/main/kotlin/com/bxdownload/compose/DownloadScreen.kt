@@ -60,73 +60,15 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-/** 下载页：问候时钟、输入卡片、任务列表、下载设置弹窗、详情 / 取消确认弹窗。 */
+/** 下载页：只展示下载任务列表（实时进度 / 网速 / 操作），输入链接在「链接」页。 */
 @Composable
 fun DownloadScreen(
     scrollState: LazyListState,
-    onOpenHistory: () -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-
     var tip by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var settingsReq by remember { mutableStateOf<DownloadSettingsRequest?>(null) }
     var confirmCancel by remember { mutableStateOf<DownloadTask?>(null) }
     val initialTasks = remember { TaskState.tasks.toSet() }
-
-    fun startClick() {
-        var code = DraftState.code.trim()
-        val text = DraftState.links
-        if (code.isEmpty()) {
-            val auto = BxBridge.extractCode(text)
-            if (auto.isNotEmpty()) {
-                code = auto
-                DraftState.code = code
-            }
-        }
-        val res = LinkParser.parseLinks(text)
-        if (res.links.isEmpty()) {
-            val msg = if (res.problems.isNotEmpty()) BxBridge.joinLines(res.problems, 8)
-            else "请先在上面的输入框里粘贴下载链接（每行一个）。"
-            tip = "提示" to msg
-            return
-        }
-        var usedCode = false
-        if (code.isNotEmpty()) {
-            for (i in res.links.indices) {
-                val before = res.links[i]
-                val after = LinkParser.attachCode(before, code)
-                if (after != before) {
-                    res.links[i] = after
-                    usedCode = true
-                }
-            }
-        }
-        val first = res.links[0]
-        val info = buildString {
-            if (res.links.size == 1) {
-                append("链接：").append(BxBridge.shorten(first, 120))
-            } else {
-                append("共 ").append(res.links.size).append(" 条链接\n第一条：").append(BxBridge.shorten(first, 100))
-            }
-            if (usedCode) append("\n提取码：").append(code).append("（已自动附加到链接）")
-        }
-        settingsReq = DownloadSettingsRequest(info, "direct") { conns ->
-            for (url in res.links) BxBridge.manager(context).add(url, conns)
-            DraftState.links = ""
-            try {
-                keyboard?.hide()
-                focusManager.clearFocus()
-            } catch (_: Throwable) {
-            }
-            BxBridge.requestRuntimePermissions(context)
-            if (res.problems.isNotEmpty()) {
-                tip = "有链接被跳过" to BxBridge.joinLines(res.problems, 8)
-            }
-        }
-    }
 
     fun onActionClick(t: DownloadTask) {
         when (t.state) {
@@ -148,92 +90,51 @@ fun DownloadScreen(
         state = scrollState,
         contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 104.dp),
     ) {
-        // 首页问候 + 大字时钟 + 日期（独立小组件：只在分钟变化时重组，不拖累整页）
-        HomeClockBlock()
-
-        // 输入卡片
+        Spacer(Modifier.height(4.dp))
+        // 任务总览
         BxCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Tx(text = "① 粘贴下载链接（每行一个）", color = BxColors.text, size = 13, bold = true)
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.Top) {
-                    BxTextField(
-                        value = DraftState.links,
-                        onValueChange = { DraftState.links = it },
-                        hint = "粘贴直链，每行一个",
-                        modifier = Modifier.weight(1f),
-                        minHeight = 84.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    BxOutlineButton(
-                        text = "📋",
-                        modifier = Modifier.width(52.dp),
-                        tint = BxColors.primary,
-                        bold = false,
-                        fontSize = 20,
-                        height = 84.dp,
-                        paddingH = 0.dp,
-                        onClick = { BxBridge.pasteFromClipboard(context, manual = true) },
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Tx(text = "下载任务", color = BxColors.text, size = 15, bold = true)
+                    val active = TaskState.activeCount
+                    Tx(
+                        text = if (active > 0) "$active 个下载中" else "当前没有下载中的任务",
+                        color = if (active > 0) BxColors.primary else BxColors.hint,
+                        size = 12,
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    BxTextField(
-                        value = DraftState.code,
-                        onValueChange = { DraftState.code = it },
-                        hint = "提取码",
-                        singleLine = true,
-                        height = 50.dp,
-                        maxLength = 8,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    BxPrimaryButton(
-                        text = "▶  开始解析",
-                        modifier = Modifier.weight(1.5f),
-                        height = 50.dp,
-                        paddingH = 0.dp,
-                        corner = 16.dp,
-                        fontSize = 16,
-                        onClick = { startClick() },
+                Column(horizontalAlignment = Alignment.End) {
+                    Tx(text = "总速度", color = BxColors.hint, size = 11)
+                    Tx(
+                        text = Util.fmtSpeed(TaskState.totalSpeed),
+                        color = if (TaskState.activeCount > 0) BxColors.primary else BxColors.text2,
+                        size = 18,
+                        bold = true,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
         }
 
-        // 任务标题行
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp, bottom = 8.dp)
-                .padding(start = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Tx(
-                text = "② 下载任务",
-                color = BxColors.text,
-                size = 14,
-                bold = true,
-                modifier = Modifier.weight(1f),
-            )
-            val active = TaskState.activeCount
-            val summary = if (active > 0) {
-                "总速度 ${Util.fmtSpeed(TaskState.totalSpeed)} · $active 个下载中"
-            } else {
-                "总速度 ${Util.fmtSpeed(TaskState.totalSpeed)}"
-            }
-            Tx(text = summary, color = BxColors.primary, size = 12, bold = true, maxLines = 1)
-        }
+        Spacer(Modifier.height(12.dp))
 
         if (TaskState.tasks.isEmpty()) {
-            Tx(
-                text = "还没有任务\n粘贴直链解析，或去「网盘」选文件下载",
-                color = BxColors.hint,
-                size = 13,
-                textAlign = TextAlign.Center,
-                lineSpacingSp = 4,
-                modifier = Modifier.fillMaxWidth().padding(top = 34.dp, bottom = 34.dp),
-            )
+            BxCard(modifier = Modifier.fillMaxWidth()) {
+                Tx(
+                    text = "还没有任务\n在「链接」页粘贴直链解析，或去「网盘」页选文件下载",
+                    color = BxColors.hint,
+                    size = 13,
+                    textAlign = TextAlign.Center,
+                    lineSpacingSp = 4,
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 40.dp, end = 16.dp, bottom = 40.dp),
+                )
+            }
         } else {
             TaskState.tasks.forEachIndexed { index, task ->
                 key(task) {
@@ -258,10 +159,6 @@ fun DownloadScreen(
         }
     }
 
-    // 历史入口由顶栏「历史」触发，这里保留参数以兼容调用（下载页本身不再放历史按钮）
-    @Suppress("UNUSED_VARIABLE")
-    val historyEntry = onOpenHistory
-
     tip?.let { (title, msg) ->
         BxDialog(
             title = title,
@@ -269,9 +166,6 @@ fun DownloadScreen(
             positiveText = "知道了",
             onDismiss = { tip = null },
         )
-    }
-    settingsReq?.let { req ->
-        DownloadSettingsDialog(req = req, onDismiss = { settingsReq = null })
     }
     confirmCancel?.let { task ->
         BxDialog(
@@ -283,50 +177,6 @@ fun DownloadScreen(
             onPositive = { BxBridge.removeTask(context, task) },
         )
     }
-}
-
-/** 首页问候 + 时钟：按分钟对齐刷新，只有这块文本重组，滚动/输入时不再每秒全页重组。 */
-@Composable
-private fun HomeClockBlock() {
-    var minuteTick by remember { mutableLongStateOf(System.currentTimeMillis() / 60000L) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val now = System.currentTimeMillis()
-            val nextMinute = 60000L - (now % 60000L) + 30L
-            delay(nextMinute)
-            minuteTick = System.currentTimeMillis() / 60000L
-        }
-    }
-    val timeMs = remember(minuteTick) { minuteTick * 60000L }
-    val cal = remember(minuteTick) { Calendar.getInstance().apply { time = Date(timeMs) } }
-    val hour = cal.get(Calendar.HOUR_OF_DAY)
-    val clock = remember(minuteTick) { String.format(Locale.getDefault(), "%02d:%02d", hour, cal.get(Calendar.MINUTE)) }
-    val dateText = remember(minuteTick) {
-        SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date(timeMs))
-    }
-    Column(modifier = Modifier.padding(start = 6.dp, top = 4.dp).padding(bottom = 12.dp)) {
-        Tx(text = greetingFor(hour), color = BxColors.text2, size = 14)
-        Tx(
-            text = clock,
-            color = BxColors.text,
-            size = 58,
-            bold = true,
-            letterSpacingEm = 0.02f,
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        Tx(text = dateText, color = BxColors.hint, size = 12, modifier = Modifier.padding(top = 4.dp))
-    }
-}
-
-private fun greetingFor(h: Int): String = when {
-    h < 5 -> "夜深了，注意休息"
-    h < 8 -> "早上好，新的一天开始啦"
-    h < 11 -> "上午好"
-    h < 13 -> "中午好，记得按时吃饭"
-    h < 17 -> "下午好"
-    h < 19 -> "傍晚好"
-    h < 23 -> "晚上好"
-    else -> "夜深了，注意休息"
 }
 
 private fun taskTitle(t: DownloadTask): String =
