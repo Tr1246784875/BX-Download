@@ -40,23 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create v6.10.2 \
-            "/tmp/app.apk#BX下载-compose-v6.10.2.apk" \
-            "/tmp/src.zip#BX下载-v6.10.2-compose-源码.zip" \
-            --title 'BX下载 v6.10.2 (Compose)' \
-            --notes '## BX下载 v6.10.2-compose
-
-Jetpack Compose 新版本来啦：纯黑底 + 灰色无描边卡片、悬浮 34sp 大标题顶栏、顶部 128dp 渐进模糊、Miuix 液态玻璃悬浮胶囊底栏、Miuix 风格弹簧弹窗与全屏均匀磨砂。
-
-- 应用名改为 BX下载，新增自适应应用图标
-- 迅雷冷启动自动静默重登、续期 token 并刷新网盘页
-- 修复页面空白 / 网盘展开抖动 / 顶栏错位 / 任务进度卡住等问题
-- 线程选项最高 512；网盘下载后自动跳回下载页
-
-安装包：BX下载-compose-v6.10.2.apk
-源码包：BX下载-v6.10.2-compose-源码.zip
-包名：com.bxdownload.compose（与旧 Java 版 com.bxdownload 可同时安装）' \
-            --latest
+          gh release create v6.10.2 "/tmp/app.apk#BX下载-compose-v6.10.2.apk" "/tmp/src.zip#BX下载-v6.10.2-compose-源码.zip" --title 'BX下载 v6.10.2 (Compose)' --notes 'Jetpack Compose 新版本来啦：纯黑底 + 灰色无描边卡片、悬浮 34sp 大标题顶栏、顶部 128dp 渐进模糊、Miuix 液态玻璃悬浮胶囊底栏、Miuix 风格弹簧弹窗与全屏均匀磨砂。应用名改为 BX下载，新增自适应应用图标；迅雷冷启动自动静默重登、续期 token 并刷新网盘页；修复页面空白 / 网盘展开抖动 / 顶栏错位 / 任务进度卡住等问题；线程选项最高 512；网盘下载后自动跳回下载页。包名 com.bxdownload.compose（与旧 Java 版 com.bxdownload 可同时安装）。' --latest
       - name: Remove workflow
         run: |
           git rm .github/workflows/publish-v6.yml
