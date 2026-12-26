@@ -249,8 +249,9 @@ fun LiquidGlassNavBar(
                         // 只有滑块到达对应槽位并松手后才切换页面；拖拽过程中页面保持不动
                         if (dragMoved && target != latestTab) {
                             selectTab(target) // LaunchedEffect(currentTab) 启动弹簧吸附；页面同步滑动
-                        } else if (dragMoved) {
-                            animateIndicatorTo(restingLeftFor(target))
+                        } else {
+                            // 包括未发生位移就松手的情况：一律弹簧回落到当前页面槽位，保证静止绝不停在半路
+                            animateIndicatorTo(restingLeftFor(if (dragMoved) target else latestTab))
                         }
                     },
                     onDragCancel = {
