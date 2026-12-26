@@ -1,0 +1,49 @@
+name: Publish v6.12.7
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-v6.12.7.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch assets and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/publish /tmp/unpack apk
+          curl -fL --retry 3 -o /tmp/publish/app.apk "https://aka.doubaocdn.com/s/VPMrO3kBTo"
+          curl -fL --retry 3 -o /tmp/publish/src.zip "https://aka.doubaocdn.com/s/HPz0GGnBBv"
+          curl -fL --retry 3 -o /tmp/publish/README.md "https://aka.doubaocdn.com/s/q2uNnk0hCb"
+          curl -fL --retry 3 -o /tmp/publish/使用说明.txt "https://aka.doubaocdn.com/s/ZoK8hT5hjR"
+          curl -fL --retry 3 -o /tmp/publish/BUILD_COMPOSE.md "https://aka.doubaocdn.com/s/4qf0X4TKfu"
+          unzip -q -o /tmp/publish/src.zip -d /tmp/unpack
+          rm -rf compose-app
+          cp -rf /tmp/unpack/BX下载/compose-app ./compose-app
+          cp -f /tmp/publish/README.md ./README.md
+          cp -f /tmp/publish/使用说明.txt ./使用说明.txt
+          cp -f /tmp/publish/BUILD_COMPOSE.md ./BUILD_COMPOSE.md
+          cp -f /tmp/publish/app.apk ./BX下载.apk
+          cp -f /tmp/publish/app.apk "./apk/BX下载-compose-v6.12.7.apk"
+          cp -f /tmp/publish/src.zip ./BX下载.zip
+          cp -f /tmp/publish/src.zip "./BX下载-v6.12.7-compose-源码.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release v6.12.7"
+          git pull --rebase
+          git push
+          gh release create v6.12.7 "/tmp/publish/app.apk#BX下载-compose-v6.12.7.apk" "/tmp/publish/src.zip#BX下载-v6.12.7-compose-源码.zip" --title "BX下载 v6.12.7-compose" --notes "恢复底部导航滑块 Folme 弹簧回弹动效与页面滑动动画；单 Job + Animatable 防止协程竞争，静止时精确落槽；保留拖拽跟手不切页、松手才切页以及图标高亮跟随最近槽位；修复后不再出现滑块与图标变色不对应问题。" --latest
+          git rm .github/workflows/publish-v6.12.7.yml
+          git commit -m "Remove temporary publish workflow"
+          git push
