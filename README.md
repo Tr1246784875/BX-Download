@@ -3,13 +3,18 @@
 > 安卓网盘直链解析 + 多线程分段下载 + 抖音短视频 / 图集解析预览工具。当前主线为 **Jetpack Compose 版**，支持迅雷 / 夸克 / 百度 / UC 四大网盘文件浏览，任意直链与抖音分享链接的多线程加速下载。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v6.12.8--compose-4D8DFF" />
-  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-66-4D8DFF" />
+  <img alt="version" src="https://img.shields.io/badge/version-v6.12.9--compose-4D8DFF" />
+  <img alt="versionCode" src="https://img.shields.io/badge/versionCode-67-4D8DFF" />
   <img alt="android" src="https://img.shields.io/badge/Android-8.0%2B-34D399" />
   <img alt="package" src="https://img.shields.io/badge/package-com.bxdownload.compose-7D8798" />
   <img alt="ui" src="https://img.shields.io/badge/UI-Jetpack%20Compose-22D3EE" />
   <img alt="license" src="https://img.shields.io/badge/仅限学习交流-不可传播-FBBF24" />
 </p>
+
+**BX下载 v6.12.9-compose** 继续调整「链接」页：
+- 删除页面底部两个功能展示方块；
+- 链接输入框提示改为两行：「输入下载链接」「支持抖音短视频、图集解析和下载链接解析」；
+- 保留 v6.12.8 的底部说明卡片删除、提取码「（选填）」提示与下载历史清空退场动画。
 
 **BX下载 v6.12.8-compose** 优化「链接」页与下载历史体验：
 - 删除「链接」页底部的大段说明卡片；输入框提示改为「输入下载链接」，提取码提示改为「提取码（选填）」；
@@ -58,7 +63,7 @@
 ## ✨ 功能特性
 
 ### 🔗 链接页（第一页，原「直链下载」页）
-- 粘贴任意直链 / `thunder://` 链接（每行一个，支持批量）或分享页链接并填写提取码（选填），自动识别；页面底部以小方块展示「抖音短视频解析」「全能下载链接解析」。
+- 粘贴任意直链 / `thunder://` 链接（每行一个，支持批量）或分享页链接并填写提取码（选填），自动识别；链接输入框提示支持抖音短视频、图集解析和下载链接解析，页面底部不显示功能方块。
 - **粘贴替换（v6.12.1 优化）**：点输入框右侧「📋」会用剪贴板里的新链接替换输入框里的旧链接（提取码同步替换 / 清空），不再把新旧链接拼在一起。
 - **自动解析与结果列表（v6.12.4 优化）**：普通直链与抖音链接一样输入后自动防抖解析（无需点按钮）；解析结果自动显示在下方卡片里，每条可勾选（默认全选，可全选 / 取消全选）、可单条点「下载」，底部「下载所选」批量下载；提取码自动附加到链接上。输入框链接变化时旧结果自动清空并重新解析。**长链接只显示一行，超出部分用省略号省略。**
 - **抖音短视频 / 图集解析（v6.12.0 新增，v6.12.1 优化交互）**：
@@ -107,7 +112,7 @@
 ## 📱 安装
 
 - 最新安装包见 [Releases](https://github.com/Tr1246784875/BX-Download/releases) 或仓库根目录 `BX下载.apk`。
-- 当前版本：`6.12.8-compose`（versionCode `66`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
+- 当前版本：`6.12.9-compose`（versionCode `67`），包名 `com.bxdownload.compose`，最低 Android 8.0（API 26）。
 - 与旧 Java 版 `com.bxdownload` **包名不同，可同时安装**；同一 Compose 包名的新旧版本可直接覆盖安装并保留本机账号。
 - 当前为 debug 签名构建；首次安装需允许「安装未知来源应用」。
 
@@ -165,7 +170,8 @@ gradle :app:assembleDebug
 
 ## 📝 更新日志（节选）
 
-- **v6.12.8-compose**：链接页删除底部大段说明卡片，输入框提示改为「输入下载链接」、提取码提示改为「提取码（选填）」，底部新增「抖音短视频解析」「全能下载链接解析」两个功能小方块；下载历史清空后增加弹窗退场动画。
+- **v6.12.9-compose**：删除链接页底部两个功能小方块，在链接输入框提示中补充支持抖音短视频、图集与下载链接解析。
+- **v6.12.8-compose**：链接页删除底部大段说明卡片，提取码提示改为「提取码（选填）」，底部曾新增「抖音短视频解析」「全能下载链接解析」两个功能小方块（已在 v6.12.9 删除）；下载历史清空后增加弹窗退场动画。
 - **v6.12.7-compose**：恢复底部导航滑块 Folme 弹簧回弹动效与页面滑动动画；单 Job + Animatable 防协程竞争，静止精确落槽，保留拖拽跟手不切页、松手才切页与图标跟随最近槽位。
 - **v6.12.6-compose**：修复底部导航拖拽后滑块残留 / 错位、滑块与图标变色不对应问题；非拖拽时滑块严格固定在四页槽位，松手后立即吸附对应槽位并切换页面。
 - **v6.12.5-compose**：底部导航滑块静止时固定在四页槽位，修复滑块与图标变色不对应；拖拽时页面保持不动，松手后才滑动到对应页面。

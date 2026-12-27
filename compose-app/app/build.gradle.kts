@@ -12,8 +12,8 @@ android {
         applicationId = "com.bxdownload.compose"
         minSdk = 26
         targetSdk = 34
-        versionCode = 66
-        versionName = "6.12.8-compose"
+        versionCode = 67
+        versionName = "6.12.9-compose"
     }
 
     sourceSets["main"].apply {

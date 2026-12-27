@@ -8,19 +8,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,13 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bxdownload.engine.DouyinParser
 import com.bxdownload.engine.LinkParser
@@ -315,7 +305,7 @@ fun LinkScreen(
                     BxTextField(
                         value = DraftState.links,
                         onValueChange = { DraftState.links = it },
-                        hint = "输入下载链接",
+                        hint = "输入下载链接\n支持抖音短视频、图集解析和下载链接解析",
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
@@ -411,9 +401,6 @@ fun LinkScreen(
                 onDownloadImages = { list -> downloadDouyinImages(list) },
             )
         }
-
-        // 页面底部功能小方块
-        LinkFeatureRow()
     }
 
     tip?.let { (title, msg) ->
@@ -426,79 +413,6 @@ fun LinkScreen(
     }
     settingsReq?.let { req ->
         DownloadSettingsDialog(req = req, onDismiss = { settingsReq = null })
-    }
-}
-
-/** 页面底部功能展示：两个小方块，居中排列。 */
-@Composable
-private fun LinkFeatureRow() {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        LinkFeatureTile(
-            iconRes = R.drawable.ic_feature_douyin,
-            title = "抖音短视频解析",
-            subtitle = "视频 / 图集",
-            tint = Color(0xFF4FD8FF),
-        )
-        Spacer(Modifier.width(12.dp))
-        LinkFeatureTile(
-            iconRes = R.drawable.ic_tab_link,
-            title = "全能下载链接解析",
-            subtitle = "直链 / 分享链接",
-            tint = BxColors.primary,
-        )
-    }
-}
-
-@Composable
-private fun LinkFeatureTile(
-    iconRes: Int,
-    title: String,
-    subtitle: String,
-    tint: Color,
-) {
-    BxCard(modifier = Modifier.size(120.dp), corner = 16.dp, bg = BxColors.surface) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(BxColors.surface2),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(iconRes),
-                    contentDescription = title,
-                    modifier = Modifier.size(20.dp),
-                    colorFilter = ColorFilter.tint(tint),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Tx(
-                text = title,
-                color = BxColors.text,
-                size = 12,
-                bold = true,
-                maxLines = 2,
-                textAlign = TextAlign.Center,
-                lineSpacingSp = 1,
-            )
-            Spacer(Modifier.height(3.dp))
-            Tx(
-                text = subtitle,
-                color = BxColors.hint,
-                size = 10,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-            )
-        }
     }
 }
 
