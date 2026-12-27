@@ -8,13 +8,19 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,9 +35,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bxdownload.engine.DouyinParser
 import com.bxdownload.engine.LinkParser
@@ -305,7 +315,7 @@ fun LinkScreen(
                     BxTextField(
                         value = DraftState.links,
                         onValueChange = { DraftState.links = it },
-                        hint = "粘贴视频直链、下载链接，或抖音分享链接 / 文案，每行一个",
+                        hint = "输入下载链接",
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
@@ -338,7 +348,7 @@ fun LinkScreen(
                 BxTextField(
                     value = DraftState.code,
                     onValueChange = { DraftState.code = it },
-                    hint = "提取码（可选，粘贴内容含提取码时会自动识别）",
+                    hint = "提取码（选填）",
                     singleLine = true,
                     height = 50.dp,
                     maxLength = 8,
@@ -402,22 +412,8 @@ fun LinkScreen(
             )
         }
 
-        // 简单说明卡片
-        BxCard(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            bg = BxColors.surface,
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Tx(text = "支持 http / https 直链、thunder:// 专用链与抖音分享链接", color = BxColors.text2, size = 13, bold = true)
-                Tx(
-                    text = "· 点「📋」粘贴会直接替换输入框里的旧链接；输入或粘贴链接后自动解析，无需再点按钮\n· 解析结果会自动显示在下方：直链可勾选后点「下载所选」或单条「下载」；抖音视频点击封面即可预览、点「下载视频」下载；图集以双列展示（每页 20 张，可继续加载），支持单张下载、勾选多张或全部下载\n· 下载任务与实时进度在底部「下载」页查看；网盘文件先到「网盘」页登录后浏览",
-                    color = BxColors.hint,
-                    size = 12,
-                    lineSpacingSp = 3,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
-        }
+        // 页面底部功能小方块
+        LinkFeatureRow()
     }
 
     tip?.let { (title, msg) ->
@@ -430,6 +426,79 @@ fun LinkScreen(
     }
     settingsReq?.let { req ->
         DownloadSettingsDialog(req = req, onDismiss = { settingsReq = null })
+    }
+}
+
+/** 页面底部功能展示：两个小方块，居中排列。 */
+@Composable
+private fun LinkFeatureRow() {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LinkFeatureTile(
+            iconRes = R.drawable.ic_feature_douyin,
+            title = "抖音短视频解析",
+            subtitle = "视频 / 图集",
+            tint = Color(0xFF4FD8FF),
+        )
+        Spacer(Modifier.width(12.dp))
+        LinkFeatureTile(
+            iconRes = R.drawable.ic_tab_link,
+            title = "全能下载链接解析",
+            subtitle = "直链 / 分享链接",
+            tint = BxColors.primary,
+        )
+    }
+}
+
+@Composable
+private fun LinkFeatureTile(
+    iconRes: Int,
+    title: String,
+    subtitle: String,
+    tint: Color,
+) {
+    BxCard(modifier = Modifier.size(120.dp), corner = 16.dp, bg = BxColors.surface) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BxColors.surface2),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = title,
+                    modifier = Modifier.size(20.dp),
+                    colorFilter = ColorFilter.tint(tint),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Tx(
+                text = title,
+                color = BxColors.text,
+                size = 12,
+                bold = true,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+                lineSpacingSp = 1,
+            )
+            Spacer(Modifier.height(3.dp))
+            Tx(
+                text = subtitle,
+                color = BxColors.hint,
+                size = 10,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

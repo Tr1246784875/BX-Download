@@ -509,6 +509,7 @@ fun BxDialog(
     positiveText: String? = null,
     onPositive: (() -> Unit)? = null,
     negativeText: String? = null,
+    dismissSignal: Int = 0,
     content: (@Composable () -> Unit)? = null,
 ) {
     Dialog(
@@ -542,8 +543,8 @@ fun BxDialog(
         var interactive by remember { mutableStateOf(false) }
         var dismissing by remember { mutableStateOf(false) }
 
-        fun dismiss(after: (() -> Unit)? = null) {
-            if (!interactive || dismissing) return
+        fun dismiss(force: Boolean = false, after: (() -> Unit)? = null) {
+            if ((!interactive && !force) || dismissing) return
             dismissing = true
             interactive = false
             shown = false
@@ -562,6 +563,10 @@ fun BxDialog(
         }
         // 返回键：同样走反向退场动画，动画结束才移除
         BackHandler(enabled = interactive) { dismiss() }
+        // 业务主动请求关闭（例如清空下载历史）：同样走完整退场动画，动画结束才调用 onDismiss
+        LaunchedEffect(dismissSignal) {
+            if (dismissSignal > 0) dismiss(force = true)
+        }
 
         // 从屏幕中心弹出：只做 scale + 透明度（无 Y 位移），Folme 弹簧入场，退场反向回到初值
         val scale by animateFloatAsState(

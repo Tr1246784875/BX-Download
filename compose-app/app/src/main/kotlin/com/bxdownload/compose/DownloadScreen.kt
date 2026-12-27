@@ -544,6 +544,7 @@ fun HistoryDialog(
 ) {
     val context = LocalContext.current
     var items by remember { mutableStateOf<List<HistoryStore.Item>?>(null) }
+    var clearSignal by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { items = BxBridge.history(context) }
     val list = items ?: return
 
@@ -563,6 +564,7 @@ fun HistoryDialog(
         title = "下载历史（${list.size}）",
         onDismiss = onDismiss,
         positiveText = "关闭",
+        dismissSignal = clearSignal,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -613,8 +615,11 @@ fun HistoryDialog(
                     .fillMaxWidth()
                     .padding(top = 2.dp)
                     .pressClickable {
-                        onCleared()
-                        onDismiss()
+                        if (clearSignal == 0) {
+                            onCleared()
+                            // 触发 BxDialog 完整退场动画（缩放 + 淡出 + 模糊反向），动画结束后再真正关闭弹窗
+                            clearSignal++
+                        }
                     }
                     .clip(clearShape)
                     .background(BxColors.buttonBg)
