@@ -1,0 +1,49 @@
+name: Publish v6.12.8
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-v6.12.8.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch assets and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/publish /tmp/unpack apk
+          curl -fL --retry 3 -o /tmp/publish/app.apk "https://aka.doubaocdn.com/s/rr7Xgkxhy6"
+          curl -fL --retry 3 -o /tmp/publish/src.zip "https://aka.doubaocdn.com/s/Qd9lFmZyb5"
+          curl -fL --retry 3 -o /tmp/publish/README.md "https://aka.doubaocdn.com/s/niKPlmRMQt"
+          curl -fL --retry 3 -o /tmp/publish/使用说明.txt "https://aka.doubaocdn.com/s/QNSv2Z2zUb"
+          curl -fL --retry 3 -o /tmp/publish/BUILD_COMPOSE.md "https://aka.doubaocdn.com/s/YF1Yy8rMGC"
+          unzip -q -o /tmp/publish/src.zip -d /tmp/unpack
+          rm -rf compose-app
+          cp -rf /tmp/unpack/BX下载/compose-app ./compose-app
+          cp -f /tmp/publish/README.md ./README.md
+          cp -f /tmp/publish/使用说明.txt ./使用说明.txt
+          cp -f /tmp/publish/BUILD_COMPOSE.md ./BUILD_COMPOSE.md
+          cp -f /tmp/publish/app.apk ./BX下载.apk
+          cp -f /tmp/publish/app.apk "./apk/BX下载-compose-v6.12.8.apk"
+          cp -f /tmp/publish/src.zip ./BX下载.zip
+          cp -f /tmp/publish/src.zip "./BX下载-v6.12.8-compose-源码.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release v6.12.8"
+          git pull --rebase
+          git push
+          gh release create v6.12.8 "/tmp/publish/app.apk#BX下载-compose-v6.12.8.apk" "/tmp/publish/src.zip#BX下载-v6.12.8-compose-源码.zip" --title "BX下载 v6.12.8-compose" --notes "链接页删除底部大段说明卡片；输入框提示改为「输入下载链接」，提取码提示改为「提取码（选填）」；页面底部新增「抖音短视频解析」「全能下载链接解析」两个功能小方块；下载历史点击清空后增加缩放、淡出与背景模糊反向退场动画，动画结束再关闭弹窗。" --latest
+          git rm .github/workflows/publish-v6.12.8.yml
+          git commit -m "Remove temporary publish workflow"
+          git push
