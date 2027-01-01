@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,10 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,12 +73,31 @@ fun DouyinResultCard(
     // 图集卡片高度很大，展开 / 加载更多时不做整卡尺寸动画，避免重新测量整列图片造成卡顿；
     // 短视频 / 解析中 / 失败卡片保留高度平滑过渡。
     val isGallery = item?.gallery == true
+
+    // 图集解析完成后的「卷帘门」展开动画：只按进度裁剪绘制区域，不改布局尺寸、不重新测量整列图片，
+    // 380ms 缓出从上往下展开（和列表项进场同一套减速曲线），既有展开过程又不掉帧。
+    // 每个新解析结果（Item 为新的对象实例）从 0 重新播放一次。
+    val galleryReveal = remember(item) { Animatable(if (isGallery) 0f else 1f) }
+    LaunchedEffect(item) {
+        if (isGallery) {
+            galleryReveal.animateTo(1f, tween(durationMillis = 380, easing = decelEasing(1.6f)))
+        }
+    }
     val cardModifier = Modifier
         .fillMaxWidth()
         .padding(top = 12.dp)
         .clip(RoundedCornerShape(16.dp))
         .then(
-            if (isGallery) Modifier
+            if (isGallery) Modifier.drawWithContent {
+                val progress = galleryReveal.value
+                if (progress >= 1f) {
+                    drawContent()
+                } else {
+                    clipRect(right = size.width, bottom = size.height * progress) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            }
             else Modifier.animateContentSize(
                 animationSpec = tween(durationMillis = 260, easing = decelEasing(1.4f)),
                 alignment = Alignment.TopCenter,

@@ -64,6 +64,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * 点网盘卡片后谁处于展开状态：
+ * 没展开 → 展开被点的这个；已经展开同一个 → 再点一次合上（返回 null）；展开着别的 → 切到被点的这个。
+ */
+internal fun toggledActive(activeId: String?, clickedId: String): String? =
+    if (activeId == clickedId) null else clickedId
+
 /** 网盘页每个网盘的界面状态。 */
 private class DriveUi(val drive: CloudDrive) {
     var loggedIn by mutableStateOf(false)
@@ -269,7 +276,8 @@ fun CloudScreen(
                     d.id(),
                     f.name,
                 )
-                // 任务已加入，自动跳到下载页查看进度
+                // 任务已加入：立即刷新一次任务快照，再自动跳到下载页查看进度
+                BxBridge.refreshTasks(context)
                 onTaskStarted()
             } catch (e: Exception) {
                 tip = "${d.title()} · 下载失败" to "「${f.name}」添加下载失败：\n${BxBridge.friendly(e)}\n\n${hintFor(d)}"
@@ -282,7 +290,7 @@ fun CloudScreen(
         val info = "文件：" + (f.name.ifEmpty { "未命名" }) +
             "\n大小：" + (if (f.dir) "文件夹" else Util.humanSize(f.size)) +
             "\n来源：" + d.title() +
-            "\n\n下载完成后自动保存到系统「下载」文件夹。"
+            "\n\n下载完成后自动保存到系统「下载」/BX下载 文件夹。"
         settingsReq = DownloadSettingsRequest(info, d.id()) { conns ->
             startCloudDownload(ui, f, conns)
         }
@@ -338,10 +346,11 @@ fun CloudScreen(
                         .clickFlat {
                             if (!ui.loggedIn) {
                                 onOpenLogin(d)
-                            } else if (activeId == d.id()) {
-                                ui.dirStack = emptyList()
-                                ui.dirId = d.rootId()
-                                loadFiles(ui)
+                            } else if (toggledActive(activeId, d.id()) == null) {
+                                // 第二次点击同一个网盘：合上（收起文件面板）
+                                activeId = null
+                                filesSeq++
+                                scrollJob?.cancel()
                             } else {
                                 selectDrive(ui)
                             }

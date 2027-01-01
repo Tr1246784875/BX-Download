@@ -26,8 +26,32 @@ object TaskState {
     val tasks = androidx.compose.runtime.mutableStateListOf<DownloadTask>()
     var totalSpeed by androidx.compose.runtime.mutableDoubleStateOf(0.0)
     var activeCount by mutableIntStateOf(0)
+    /** 未完成任务数（还没下完、也没取消）：底部「下载」标签的数字角标用，0 时不显示角标。 */
+    var pendingCount by mutableIntStateOf(0)
     /** 任务内部字段（state/speed/segment pos）是原地修改的，轮询后自增它来驱动任务卡片重组刷新进度/网速。 */
     var rev by mutableIntStateOf(0)
+    /** 上一次轮询时的任务状态签名：状态有变化才再让 rev 自增一次（静止时不空转）。只在主线程读写。 */
+    internal var lastSig by mutableIntStateOf(0)
+}
+
+/** 未完成任务数：还没下完（DONE）也没取消（CANCELED）的都算，含等待/解析/暂停/出错。 */
+fun pendingCountOf(tasks: List<DownloadTask>): Int =
+    tasks.count { it.state != DownloadTask.DONE && it.state != DownloadTask.CANCELED }
+
+/** 这个任务是否「还在动」：需要 250ms 高频轮询刷新进度/网速/状态（含正在导出到下载目录）。 */
+fun taskIsLive(t: DownloadTask): Boolean =
+    t.exporting || t.state == DownloadTask.DOWNLOADING || t.state == DownloadTask.PROBING ||
+        t.state == DownloadTask.WAITING || t.state == DownloadTask.PAUSING || t.state == DownloadTask.CANCELING
+
+/** 任务状态签名：状态/文件名/导出标记变化时变值，用来触发一次卡片刷新。 */
+private fun taskSigOf(tasks: List<DownloadTask>): Int {
+    var h = 17
+    for (t in tasks) {
+        h = 31 * h + t.state.hashCode()
+        h = 31 * h + (t.filename?.hashCode() ?: 0)
+        h = 31 * h + (if (t.exporting) 1 else 0) + (if (t.exported) 4 else 0)
+    }
+    return h
 }
 
 /** 跨页面共享的界面草稿状态（对应旧版 MainActivity 里的 etLinks / etCode 等字段）。 */
@@ -68,8 +92,14 @@ object BxBridge {
         }
         TaskState.totalSpeed = tm.totalSpeed()
         TaskState.activeCount = tm.activeCount()
-        // 有任务时每轮催一次刷新（进度 / 实时网速 / 状态变化都是原地改字段，不主动通知 Compose）
-        if (snap.isNotEmpty()) TaskState.rev++
+        TaskState.pendingCount = pendingCountOf(snap)
+        // 有进行中的任务（或状态刚发生变化）才催一次卡片刷新；
+        // 全部完成/暂停/出错后卡片静止，不再每轮空转重组（任务字段是原地修改的，不主动通知 Compose）
+        val sig = taskSigOf(snap)
+        if (snap.isNotEmpty() && (snap.any { taskIsLive(it) } || sig != TaskState.lastSig)) {
+            TaskState.rev++
+        }
+        TaskState.lastSig = if (snap.isEmpty()) 0 else sig
     }
 
     /** 解析粘贴文本里的链接（含 thunder:// 解码、多条链接、提取码附加）。IO 线程执行。 */

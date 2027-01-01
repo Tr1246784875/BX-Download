@@ -54,7 +54,7 @@ private const val DEV_QQ = "2711164285"
 private const val DEV_DOUYIN_ID = "BanXia.FuLing"
 private const val DEV_DOUYIN_SEC_UID = "MS4wLjABAAAAhgrqdSAazf19YnyRBaHR8E7ftZsD--oYEWrphrRc5NA"
 private const val DEV_DOUYIN_URL = "https://www.douyin.com/user/$DEV_DOUYIN_SEC_UID"
-private const val DEV_QQ_CHANNEL_ID = "pd83637046"
+internal const val DEV_QQ_CHANNEL_ID = "pd83637046"
 private const val DEV_QQ_CHANNEL_URL = "https://pd.qq.com/g/$DEV_QQ_CHANNEL_ID"
 private const val DOUYIN_PKG = "com.ss.android.ugc.aweme"
 
@@ -91,20 +91,12 @@ fun AboutScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(BxColors.surface),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.app_icon_about),
-                    contentDescription = "应用图标",
-                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)),
-                    contentScale = ContentScale.Crop,
-                )
-            }
+            Image(
+                painter = painterResource(R.drawable.app_icon_about),
+                contentDescription = "应用图标",
+                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(24.dp)),
+                contentScale = ContentScale.Crop,
+            )
             Tx(text = "BX下载", color = BxColors.text, size = 24, bold = true, modifier = Modifier.padding(top = 14.dp))
             Tx(text = "v$versionName", color = BxColors.hint, size = 13, modifier = Modifier.padding(top = 4.dp))
         }
@@ -168,17 +160,29 @@ fun AboutScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
+                    .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Tx(text = "QQ频道", color = BxColors.text, size = 14, bold = true)
+                Image(
+                    painter = painterResource(R.drawable.ic_channel_pinellia),
+                    contentDescription = "Pinellia 频道图标",
+                    modifier = Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                    Tx(text = "Pinellia", color = BxColors.text, size = 17, bold = true)
+                    Tx(
+                        text = "反馈、建议、更新",
+                        color = BxColors.hint,
+                        size = 12,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                     Tx(
                         text = "频道号：$DEV_QQ_CHANNEL_ID",
                         color = BxColors.hint,
                         size = 12,
                         maxLines = 1,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -191,6 +195,10 @@ fun AboutScreen(
                 }
             }
         }
+
+        // 界面效果：液态玻璃 / 渐进模糊 两个开关（按机型能力适配：Android 13 以下置灰并标注不支持）
+        SectionLabel(text = "界面效果", modifier = Modifier.padding(top = 20.dp).padding(start = 6.dp).padding(bottom = 8.dp))
+        InterfaceEffectCard()
 
         // 支持环境 / 离线与隐私
         Row(
@@ -319,6 +327,67 @@ private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Tx(text = text, color = BxColors.text2, size = 13, modifier = modifier)
 }
 
+/** 一行带开关的设置项：整行可点，右侧是 BxSwitch。 */
+/**
+ * 关于页「界面效果」卡片：液态玻璃、渐进模糊两个开关，按机型能力适配。
+ * supported=false（Android 13 以下，无 RuntimeShader）时两个开关置灰不可拨动，副标题标注「当前机型不支持」，
+ * 对应的实际效果已在底栏 / 列表里自动降级为纯色胶囊与顶部渐变淡出。
+ */
+@Composable
+internal fun InterfaceEffectCard(supported: Boolean = isBlurEffectsSupported()) {
+    val context = LocalContext.current
+    BxCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
+            EffectSwitchRow(
+                title = "液态玻璃",
+                subtitle = if (supported) "底部导航的毛玻璃、透镜高光与回弹动效；关闭后变成纯色胶囊，更省电"
+                else "当前机型不支持（需 Android 13 及以上），已自动使用纯色胶囊",
+                checked = supported && UiSettings.liquidGlass,
+                enabled = supported,
+                onCheckedChange = { UiSettings.setLiquidGlass(context, it) },
+            )
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(BxColors.stroke))
+            EffectSwitchRow(
+                title = "渐进模糊",
+                subtitle = if (supported) "列表滚到顶部时边缘出现的渐进模糊；关闭后不再挂模糊层，更流畅"
+                else "当前机型不支持（需 Android 13 及以上），已自动使用顶部渐变淡出",
+                checked = supported && UiSettings.edgeBlur,
+                enabled = supported,
+                onCheckedChange = { UiSettings.setEdgeBlur(context, it) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EffectSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (enabled) Modifier.pressClickable { onCheckedChange(!checked) } else Modifier)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Tx(text = title, color = if (enabled) BxColors.text else BxColors.hint, size = 15, bold = true)
+            Tx(
+                text = subtitle,
+                color = BxColors.hint,
+                size = 11,
+                lineSpacingSp = 2,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        BxSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+    }
+}
+
 private fun fetchQqAvatar(): Bitmap? {
     var conn: HttpURLConnection? = null
     try {
@@ -369,7 +438,7 @@ private fun circleCrop(src: Bitmap, size: Int): Bitmap {
 }
 
 /** 打开 QQ 频道：优先交给手机 QQ 打开，其次浏览器打开 pd.qq.com 频道页。 */
-private fun openQqChannel(context: Context) {
+internal fun openQqChannel(context: Context) {
     val uri = Uri.parse(DEV_QQ_CHANNEL_URL)
     val candidates = listOf(
         Intent(Intent.ACTION_VIEW, uri).apply { setPackage("com.tencent.mobileqq") },

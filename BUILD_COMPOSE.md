@@ -19,14 +19,16 @@ gradle :app:assembleDebug
 - androidx.compose.ui / foundation / animation:1.13.0
 - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
 - top.yukonga.miuix.kmp:miuix-blur-android / miuix-material-android / miuix-squircle-android:0.9.5-rc06
+- io.github.suqi8.coui.kmp:coui-ui / coui-blur / coui-squircle:2.1.0
+- 单元测试：JUnit 4.13.2 + Robolectric 4.18.1 + androidx.compose.ui:ui-test-junit4:1.13.0
 
 APK 输出：`compose-app/app/build/outputs/apk/debug/app-debug.apk`
 
 ## 包名与版本
 
 - applicationId / namespace：`com.bxdownload.compose`
-- versionCode：`67`
-- versionName：`6.12.9-compose`
+- versionCode：`79`
+- versionName：`6.14.8-compose`
 - 与旧 Java 版 `com.bxdownload` 包名不同，可并存安装。
 
 ## 签名

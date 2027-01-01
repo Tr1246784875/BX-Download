@@ -12,17 +12,28 @@ android {
         applicationId = "com.bxdownload.compose"
         minSdk = 26
         targetSdk = 34
-        versionCode = 67
-        versionName = "6.12.9-compose"
+        versionCode = 79
+        versionName = "6.14.8-compose"
     }
 
     sourceSets["main"].apply {
         kotlin.srcDirs("src/main/kotlin")
         java.srcDirs("src/main/java")
     }
+    sourceSets["test"].apply {
+        kotlin.srcDirs("src/test/kotlin")
+        java.srcDirs("src/test/java")
+    }
 
     buildFeatures {
         compose = true
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+        }
     }
 
     packaging {
@@ -38,6 +49,16 @@ android {
 
 kotlin {
     jvmToolchain(17)
+}
+
+// Robolectric 离线依赖（android-all-instrumented 从阿里云镜像预先下载到本机目录，避免大文件 429 限流）
+// miuix-blur 的 class 是 Java 21 编译的（class file 65），所以测试 JVM 用 JDK 21 启动
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", "/home/user/.robolectric-deps")
 }
 
 configurations.all {
@@ -62,8 +83,18 @@ dependencies {
     implementation("androidx.compose.foundation:foundation:1.13.0")
     implementation("androidx.compose.animation:animation:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    // Miuix：只引入液态玻璃底栏需要的模块（miuix-blur 仅 Android 13+ 调用，Manifest 已 overrideLibrary 降级兼容）
+    // Miuix：弹窗渐进磨砂与 squircleSurface 仍在使用（miuix-blur 仅 Android 13+ 调用，Manifest 已 overrideLibrary）
     implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-material-android:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-squircle-android:0.9.5-rc06")
+    // 液态玻璃底栏：COUI 2.1.0（和「液态导航栏」同款：模糊、vibrancy、透镜、BloomStroke 高光、重力传感器）
+    implementation("io.github.suqi8.coui.kmp:coui-ui:2.1.0")
+    implementation("io.github.suqi8.coui.kmp:coui-blur:2.1.0")
+    implementation("io.github.suqi8.coui.kmp:coui-squircle:2.1.0")
+
+    // Robolectric + Compose UI 测试（仅本地 JVM 单元测试用，不进 APK）
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4:1.13.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.13.0")
 }

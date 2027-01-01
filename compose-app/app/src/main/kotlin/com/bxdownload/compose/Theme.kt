@@ -1,5 +1,6 @@
 package com.bxdownload.compose
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
@@ -45,9 +46,12 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
@@ -286,6 +290,44 @@ fun BxGhostButton(
     }
 }
 
+/** Miuix 风格开关：深灰轨道 + 白色圆点，切换时轨道变色、圆点 180ms 位移；enabled=false 时置灰不可点。 */
+@Composable
+fun BxSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 20.dp else 0.dp,
+        animationSpec = tween(180, easing = decelEasing(1.6f)),
+        label = "switchThumb",
+    )
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) BxColors.primary else BxColors.track,
+        animationSpec = tween(180),
+        label = "switchTrack",
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
+            .size(width = 50.dp, height = 30.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(trackColor)
+            .pressClickable(enabled = enabled) { onCheckedChange(!checked) },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(start = 2.dp)
+                .offset(x = thumbOffset)
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(Color.White),
+        )
+    }
+}
+
 /** 输入框：Miuix 风格，灰色填充 + 16dp 圆角，无描边，聚焦时底色提亮。 */
 @Composable
 fun BxTextField(
@@ -506,9 +548,13 @@ fun BxDialog(
     title: String = "",
     onDismiss: () -> Unit,
     message: String? = null,
+    messageSize: Int = 13,
+    messageLineSpacingSp: Int = 3,
     positiveText: String? = null,
     onPositive: (() -> Unit)? = null,
     negativeText: String? = null,
+    /** 点「取消/否定」按钮（退场动画走完后才回调，和 onPositive 一致的时机） */
+    onNegative: (() -> Unit)? = null,
     dismissSignal: Int = 0,
     content: (@Composable () -> Unit)? = null,
 ) {
@@ -630,8 +676,8 @@ fun BxDialog(
                         Tx(
                             text = message,
                             color = BxColors.text2,
-                            size = 13,
-                            lineSpacingSp = 3,
+                            size = messageSize,
+                            lineSpacingSp = messageLineSpacingSp,
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
@@ -648,7 +694,7 @@ fun BxDialog(
                                 BxGhostButton(
                                     text = negativeText!!,
                                     modifier = Modifier.defaultMinSize(minWidth = 84.dp),
-                                    onClick = { dismiss() },
+                                    onClick = { dismiss { onNegative?.invoke() } },
                                 )
                             }
                             if (!negativeText.isNullOrEmpty() && !positiveText.isNullOrEmpty()) {

@@ -202,7 +202,7 @@ public final class TaskManager {
             ok = true;
         } catch (Throwable e) {
             String msg = e.getMessage() == null ? e.toString() : e.getMessage();
-            t.exportNote = "没能自动放进系统「下载」文件夹（" + msg + "）。点「打开」可以直接打开文件。";
+            t.exportNote = "没能自动放进系统「下载」/BX下载 文件夹（" + msg + "）。点「打开」可以直接打开文件。";
         } finally {
             t.exporting = false;
             Notifier.notifyDone(app, t, ok);

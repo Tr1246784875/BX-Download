@@ -162,6 +162,7 @@ fun LinkScreen(
                 "douyin",
                 "$base.mp4",
             )
+            BxBridge.refreshTasks(context)
             hideKeyboardAndFocus()
             BxBridge.requestRuntimePermissions(context)
             onTaskStarted()
@@ -210,6 +211,7 @@ fun LinkScreen(
                     name,
                 )
             }
+            BxBridge.refreshTasks(context)
             hideKeyboardAndFocus()
             BxBridge.requestRuntimePermissions(context)
             onTaskStarted()
@@ -231,6 +233,7 @@ fun LinkScreen(
         }
         settingsReq = DownloadSettingsRequest(info, "direct") { conns ->
             for (url in urls) BxBridge.manager(context).add(url, conns)
+            BxBridge.refreshTasks(context)
             hideKeyboardAndFocus()
             BxBridge.requestRuntimePermissions(context)
             onTaskStarted()

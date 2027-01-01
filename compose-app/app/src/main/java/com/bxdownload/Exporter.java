@@ -18,9 +18,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** 把下载好的文件放进系统的「下载」文件夹（文件管理、相册、微信都能直接看到）。 */
+/** 把下载好的文件放进系统「下载」文件夹下的 BX下载 子文件夹（文件管理、相册、微信都能直接看到）。 */
 public final class Exporter {
     private Exporter() {}
+
+    /** 系统「下载」目录下专门存放本软件下载文件的子文件夹名。 */
+    public static final String SUBFOLDER = "BX下载";
 
     public static class Result {
         public final String uri;   // Android 10+：content:// 地址；否则为 null
@@ -43,7 +46,7 @@ public final class Exporter {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName);
             v.put(MediaStore.MediaColumns.MIME_TYPE, Util.guessMime(displayName));
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + SUBFOLDER + "/");
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             Uri uri;
             try {
@@ -91,11 +94,11 @@ public final class Exporter {
             }
             // 保留应用目录里的这份副本：系统「下载」文件夹里的是 MediaStore 的 content:// 地址，
             // 别的 App 没有读权限打不开，所以点「打开」时改由自家的 FileServeProvider 把这份副本临时借出去。
-            return new Result(uri.toString(), null, "已保存到 系统「下载」文件夹：" + finalName);
+            return new Result(uri.toString(), null, "已保存到 系统「下载」/" + SUBFOLDER + "：" + finalName);
         }
 
         // Android 8/9：直接复制到公共下载目录（需要 WRITE_EXTERNAL_STORAGE 权限）
-        File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        File pub = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), SUBFOLDER);
         if (!pub.exists()) pub.mkdirs();
         int dot = displayName.lastIndexOf('.');
         String base = dot > 0 ? displayName.substring(0, dot) : displayName;
@@ -116,6 +119,6 @@ public final class Exporter {
             throw new IOException(e.getMessage() == null ? e.toString() : e.getMessage());
         }
         // 这个版本系统保留应用目录里的副本，用于“打开”
-        return new Result(null, dst.getAbsolutePath(), "已保存到 系统「下载」文件夹：" + dst.getName());
+        return new Result(null, dst.getAbsolutePath(), "已保存到 系统「下载」/" + SUBFOLDER + "：" + dst.getName());
     }
 }

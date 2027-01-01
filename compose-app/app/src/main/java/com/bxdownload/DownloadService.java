@@ -92,7 +92,7 @@ public class DownloadService extends Service {
                 text = "共 " + active + " 个任务 · 总速度 " + Util.fmtSpeed(tm.totalSpeed()) + " · " + text;
             }
         } else {
-            title = "正在保存到系统「下载」文件夹…";
+            title = "正在保存到系统「下载」/BX下载 文件夹…";
             text = "马上就好";
             indeterminate = true;
         }

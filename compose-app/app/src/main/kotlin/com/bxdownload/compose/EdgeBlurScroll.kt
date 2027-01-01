@@ -1,6 +1,5 @@
 package com.bxdownload.compose
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +48,9 @@ fun EdgeBlurLazyColumn(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // 空间渐变模糊需要 Android 13（API 33）+ RuntimeShader；低版本完全不挂 blur 修饰符
-    val blurSupported = remember { Build.VERSION.SDK_INT >= 33 }
+    val blurSupported = remember { isBlurEffectsSupported() }
+    // 关于页「渐进模糊」开关：关掉后列表不挂任何渐变/模糊层
+    val edgeBlurOn = UiSettings.edgeBlur
     // 只在列表离开顶部后才启用顶部模糊：静止在顶部时省去整屏着色器 pass
     val scrolled by remember { derivedStateOf { state.firstVisibleItemScrollOffset > 0 } }
     val blurModifier = remember(blurSupported) {
@@ -67,7 +68,7 @@ fun EdgeBlurLazyColumn(
             edgeTreatment = BlurredEdgeTreatment.Unbounded
         }
     }
-    val listModifier = if (blurSupported && scrolled) {
+    val listModifier = if (blurSupported && scrolled && edgeBlurOn) {
         Modifier.fillMaxSize().then(blurModifier)
     } else {
         Modifier.fillMaxSize()
@@ -93,7 +94,7 @@ fun EdgeBlurLazyColumn(
                 Column(modifier = Modifier.fillMaxWidth(), content = content)
             }
         }
-        if (!blurSupported) {
+        if (!blurSupported && edgeBlurOn) {
             // 低版本回退：仅顶部 128dp 透明度渐变淡出，纯绘制、无模糊
             Box(
                 modifier = Modifier

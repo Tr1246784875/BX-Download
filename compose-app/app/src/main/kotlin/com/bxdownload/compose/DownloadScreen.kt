@@ -5,6 +5,8 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -28,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,13 +70,22 @@ fun DownloadScreen(
 ) {
     val context = LocalContext.current
     var tip by remember { mutableStateOf<Pair<String, String>?>(null) }
+    /** 任务详情弹窗对应的任务：详情里给「已完成」的任务一个「打开文件」按钮。 */
+    var tipTask by remember { mutableStateOf<DownloadTask?>(null) }
     var confirmCancel by remember { mutableStateOf<DownloadTask?>(null) }
     val initialTasks = remember { TaskState.tasks.toSet() }
 
     fun onActionClick(t: DownloadTask) {
         when (t.state) {
-            DownloadTask.DOWNLOADING, DownloadTask.PROBING -> t.pause()
-            DownloadTask.PAUSED, DownloadTask.ERROR -> t.start()
+            // 暂停/继续后立即催一次界面刷新，不用等下一轮轮询
+            DownloadTask.DOWNLOADING, DownloadTask.PROBING -> {
+                t.pause()
+                TaskState.rev++
+            }
+            DownloadTask.PAUSED, DownloadTask.ERROR -> {
+                t.start()
+                TaskState.rev++
+            }
             DownloadTask.DONE -> openTask(context, t) { title, msg -> tip = title to msg }
         }
     }
@@ -81,6 +93,7 @@ fun DownloadScreen(
     fun onRemoveClick(t: DownloadTask) {
         if (t.state == DownloadTask.DONE || t.state == DownloadTask.CANCELED) {
             BxBridge.removeTask(context, t)
+            BxBridge.refreshTasks(context)
         } else {
             confirmCancel = t
         }
@@ -91,36 +104,8 @@ fun DownloadScreen(
         contentPadding = PaddingValues(start = 14.dp, top = 10.dp, end = 14.dp, bottom = 104.dp),
     ) {
         Spacer(Modifier.height(4.dp))
-        // 任务总览
-        BxCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Tx(text = "下载任务", color = BxColors.text, size = 15, bold = true)
-                    val active = TaskState.activeCount
-                    Tx(
-                        text = if (active > 0) "$active 个下载中" else "当前没有下载中的任务",
-                        color = if (active > 0) BxColors.primary else BxColors.hint,
-                        size = 12,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Tx(text = "总速度", color = BxColors.hint, size = 11)
-                    Tx(
-                        text = Util.fmtSpeed(TaskState.totalSpeed),
-                        color = if (TaskState.activeCount > 0) BxColors.primary else BxColors.text2,
-                        size = 18,
-                        bold = true,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-            }
-        }
+        // 任务总览（单独成组件：总速度每 250ms 变一次，只重组这张卡，不带着整个任务列表一起重组）
+        DownloadSummaryCard()
 
         Spacer(Modifier.height(12.dp))
 
@@ -136,13 +121,17 @@ fun DownloadScreen(
                 )
             }
         } else {
-            TaskState.tasks.forEachIndexed { index, task ->
+            // 最新下载的排在最上面（任务队列按加入先后追加，这里倒序展示）
+            TaskState.tasks.asReversed().forEachIndexed { index, task ->
                 key(task) {
                     val animate = task !in initialTasks
                     val card: @Composable () -> Unit = {
                         TaskCard(
                             task = task,
-                            onClickDetail = { tip = taskTitle(task) to detailsText(task) },
+                            onClickDetail = {
+                                tipTask = task
+                                tip = taskTitle(task) to detailsText(task)
+                            },
                             onAction = { onActionClick(task) },
                             onRemove = { onRemoveClick(task) },
                         )
@@ -160,11 +149,23 @@ fun DownloadScreen(
     }
 
     tip?.let { (title, msg) ->
+        val detailTask = tipTask
+        val canOpen = detailTask != null && detailTask.state == DownloadTask.DONE
         BxDialog(
             title = title,
             message = msg,
-            positiveText = "知道了",
-            onDismiss = { tip = null },
+            negativeText = if (canOpen) "关闭" else null,
+            positiveText = if (canOpen) "打开文件" else "知道了",
+            onDismiss = {
+                tip = null
+                tipTask = null
+            },
+            onPositive = if (canOpen) {
+                {
+                    // BxDialog 的 onPositive 在退场动画结束后才回调，此时 Dialog 窗口已关闭，再拉起打开
+                    openTask(context, detailTask!!) { t2, m2 -> tip = t2 to m2 }
+                }
+            } else null,
         )
     }
     confirmCancel?.let { task ->
@@ -174,8 +175,46 @@ fun DownloadScreen(
             negativeText = "再想想",
             positiveText = "取消任务",
             onDismiss = { confirmCancel = null },
-            onPositive = { BxBridge.removeTask(context, task) },
+            onPositive = {
+                BxBridge.removeTask(context, task)
+                BxBridge.refreshTasks(context)
+            },
         )
+    }
+}
+
+/** 下载总览卡片：只订阅「下载中数量」和「总速度」，和任务列表的重组互不牵连。 */
+@Composable
+private fun DownloadSummaryCard() {
+    val active = TaskState.activeCount
+    val speed = TaskState.totalSpeed
+    BxCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Tx(text = "下载任务", color = BxColors.text, size = 15, bold = true)
+                Tx(
+                    text = if (active > 0) "$active 个下载中" else "当前没有下载中的任务",
+                    color = if (active > 0) BxColors.primary else BxColors.hint,
+                    size = 12,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Tx(text = "总速度", color = BxColors.hint, size = 11)
+                Tx(
+                    text = Util.fmtSpeed(speed),
+                    color = if (active > 0) BxColors.primary else BxColors.text2,
+                    size = 18,
+                    bold = true,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
     }
 }
 
@@ -201,31 +240,112 @@ private fun detailsText(t: DownloadTask): String = buildString {
     append("链接：").append(t.url)
 }
 
-private fun openTask(context: Context, t: DownloadTask, onErrorTip: (String, String) -> Unit) {
-    val intent = Intent(Intent.ACTION_VIEW).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    var uri: Uri? = null
-    val path = t.path
-    if (path != null && path.exists()) {
-        uri = Uri.parse("content://" + context.packageName + ".files/" + Uri.encode(path.name))
-    } else if (!t.savedUri.isNullOrEmpty()) {
-        uri = Uri.parse(t.savedUri)
+/** 给 intent 挂上临时读权限（flag + ClipData），并对每个能处理它的 App 显式授权一次。 */
+private fun withReadGrant(context: Context, intent: Intent, uri: Uri): Intent {
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // 给 intent 加上 ClipData，确保读权限授权能覆盖到 data URI（部分系统/接收方只认 ClipData 上的授权）
+    intent.clipData = ClipData.newRawUri("", uri)
+    // 有的 ROM 对隐式 intent 自带的临时授权传递不完整，接收方读不到 content:// 会一声不吭退回来
+    try {
+        for (ri in context.packageManager.queryIntentActivities(intent, 0)) {
+            try {
+                context.grantUriPermission(ri.activityInfo.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Throwable) {
+            }
+        }
+    } catch (_: Throwable) {
     }
-    if (uri == null) {
+    return intent
+}
+
+private fun showOpenError(context: Context, lastError: Throwable?, onErrorTip: (String, String) -> Unit) {
+    if (lastError is ActivityNotFoundException) {
+        onErrorTip(
+            "没有能打开它的应用",
+            "手机上没有装能播放/打开这种文件的软件。\n可以去系统的「文件管理 → 下载 → BX下载」里找到它，用别的软件打开。",
+        )
+    } else {
+        val reason = lastError?.message ?: lastError?.javaClass?.simpleName ?: "未知错误"
+        Toast.makeText(context, "打开失败：$reason", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun openTask(context: Context, t: DownloadTask, onErrorTip: (String, String) -> Unit) {
+    val path = t.path
+    val name = when {
+        !t.filename.isNullOrEmpty() -> t.filename
+        path != null -> path.name
+        else -> ""
+    }
+    // 候选地址：1) 自家 FileServeProvider 的 content://（把应用目录里的副本临时借给目标 App 读）
+    //          2) 系统「下载」文件夹里的 MediaStore 地址（兜底）
+    val candidates = ArrayList<Uri>()
+    if (path != null && path.exists()) {
+        candidates.add(Uri.parse("content://" + context.packageName + ".files/" + Uri.encode(path.name)))
+    }
+    if (!t.savedUri.isNullOrEmpty()) {
+        val saved = Uri.parse(t.savedUri)
+        if (candidates.none { it == saved }) candidates.add(saved)
+    }
+    if (candidates.isEmpty()) {
         Toast.makeText(context, "文件已经被移走了～可以到系统的「文件管理 → 下载」里找找看。", Toast.LENGTH_LONG).show()
         return
     }
-    intent.setDataAndType(uri, Util.guessMime(t.filename))
-    intent.clipData = ClipData.newRawUri("", uri)
-    try {
-        context.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        onErrorTip(
-            "没有能打开它的应用",
-            "手机上没有装能播放/打开这种文件的软件。\n可以去系统的「文件管理 → 下载」里找到它・用别的软件打开。",
-        )
-    } catch (e: Throwable) {
-        Toast.makeText(context, "打开失败：" + e.message, Toast.LENGTH_LONG).show()
+
+    // APK：直接调起系统安装器开始安装
+    if (name.endsWith(".apk", ignoreCase = true)) {
+        // Android 8+ 安装应用需要「安装未知应用」权限；没开就先带用户去开
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            try {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + context.packageName),
+                    ),
+                )
+                Toast.makeText(context, "请先允许「安装未知应用」，返回后再点「打开」即可安装", Toast.LENGTH_LONG).show()
+                return
+            } catch (_: Throwable) {
+                // 设置页打不开就直接试着安装
+            }
+        }
+        var lastError: Throwable? = null
+        for (uri in candidates) {
+            val intent = withReadGrant(
+                context,
+                Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive"),
+                uri,
+            )
+            try {
+                context.startActivity(intent)
+                return
+            } catch (e: Throwable) {
+                lastError = e
+            }
+        }
+        showOpenError(context, lastError, onErrorTip)
+        return
     }
+
+    // 其他文件（视频、图片、文档…）：弹出系统「选择应用打开」界面
+    var lastError: Throwable? = null
+    for (uri in candidates) {
+        val target = withReadGrant(
+            context,
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, Util.guessMime(name)),
+            uri,
+        )
+        val chooser = Intent.createChooser(target, "选择应用打开")
+        chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        chooser.clipData = target.clipData
+        try {
+            context.startActivity(chooser)
+            return
+        } catch (e: Throwable) {
+            lastError = e
+        }
+    }
+    showOpenError(context, lastError, onErrorTip)
 }
 
 @Composable
@@ -235,10 +355,21 @@ private fun TaskCard(
     onAction: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    // 订阅轮询版本号：task 的状态/速度/进度是 Java volatile 原地更新，读到 rev 才会随轮询重组刷新
-    @Suppress("UNUSED_VARIABLE")
-    val rev = TaskState.rev
-    val st = task.state
+    // 订阅轮询版本号：task 的状态/速度/进度是 Java volatile 原地更新，读到 tick 才会随轮询重组刷新。
+    // 只有「进行中 / 正在导出」的任务才跟着每次轮询重组；已完成/暂停/出错的卡片 tick 恒为 0，
+    // 状态一变（BxBridge 状态签名不同 → rev 自增，或点暂停/继续时手动 rev++）会重组一次显示新状态，之后不再空转。
+    // 注意：derivedStateOf 必须真正取出 .value 使用——之前写成 `val rev by remember { derivedStateOf { ... } }`
+    // 却从没访问过 rev，Kotlin 不会调用委托的 getValue，TaskState.rev 根本没被订阅，
+    // 结果卡片永远停在首次显示的「解析中…」，下载在后台跑完也不刷新进度和状态。
+    val tickState = remember(task) {
+        derivedStateOf {
+            val r = TaskState.rev
+            if (taskIsLive(task) || task.exporting) r else 0
+        }
+    }
+    val tick = tickState.value
+    // tick 作为 key：每次轮询（或状态变化）重新取一次任务状态，下面各字段也在重组时直接读到最新值
+    val st = remember(task, tick) { task.state }
     val done = st == DownloadTask.DONE
     val name = when {
         !task.filename.isNullOrEmpty() -> task.filename
@@ -255,7 +386,7 @@ private fun TaskCard(
         else -> 0f
     }
     val progressText = when {
-        done -> if (task.exporting) "100% · 正在保存到系统「下载」…"
+        done -> if (task.exporting) "100% · 正在保存到「下载/BX下载」…"
         else "100% · " + Util.humanSize(if (total > 0) total else doneBytes)
         total > 0 -> "${(doneBytes * 100 / total).toInt()}% · ${Util.humanSize(doneBytes)} / ${Util.humanSize(total)}"
         doneBytes > 0 -> "已下载 " + Util.humanSize(doneBytes)

@@ -13,11 +13,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +56,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
@@ -69,6 +73,7 @@ import com.bxdownload.Notifier
 import com.bxdownload.XunleiWeb
 import com.bxdownload.cloud.CloudAccounts
 import com.bxdownload.cloud.XunleiDrive
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -76,8 +81,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
+import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 class MainActivity : ComponentActivity() {
@@ -92,6 +99,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Throwable) {
         }
         BxBridge.init(this)
+        UiSettings.ensureLoaded(this)
         Notifier.ensureChannel(this)
         XunleiWeb.bind(this)
         setContent {
@@ -113,12 +121,17 @@ private fun BxApp() {
     var pageWidthPx by remember { mutableIntStateOf(0) }
     val pagerOffset = remember { Animatable(0f) }
     var pagerJob by remember { mutableStateOf<Job?>(null) }
-    // 仅 Android 13+ 且支持 RuntimeShader 才启用 Miuix textureBlur；
-    // 低版本 navBackdrop = null：不创建捕获层，不挂 layerBackdrop，完全不执行模糊逻辑。
+    // 弹窗仍用 Miuix textureBlur：仅 Android 13+ 且支持 RuntimeShader 时启用，低版本 dialogBackdrop = null。
     val blurSupported = remember { Build.VERSION.SDK_INT >= 33 && isRuntimeShaderSupported() }
-    // 底栏用：只捕获三页内容；弹窗用：捕获整个界面（含顶栏、底栏、状态栏区域），全屏模糊
-    val navBackdrop = if (blurSupported) rememberLayerBackdrop() else null
-    val dialogBackdrop = if (blurSupported) rememberLayerBackdrop() else null
+    // 底栏改用 COUI blur（与「液态导航栏」同款，内部按 API 自动降级）：记录四个页面内容供底栏玻璃实时采样。
+    val navBackdrop = rememberLayerBackdrop {
+        drawRect(BxColors.bg)
+        drawContent()
+    }
+    // 弹窗用：捕获整个界面（含顶栏、底栏、状态栏区域），全屏模糊。
+    val dialogBackdrop = if (blurSupported) rememberMiuixLayerBackdrop() else null
+    // 冷启动提示弹窗：每次冷启动先弹出；选过「不再提示」后不再显示（「知道了」则下次冷启动仍弹出）
+    var showDisclaimer by remember { mutableStateOf(!isDisclaimerHidden(context)) }
 
     val linkScroll = rememberLazyListState()
     val cloudScroll = rememberLazyListState()
@@ -140,11 +153,12 @@ private fun BxApp() {
         if (currentTab == 3) aboutRefreshKey++
     }
 
-    // 任务状态轮询：有任务时 250ms 刷新进度/网速，空闲时 800ms 降低开销
+    // 任务状态轮询：有进行中的任务（下载中/解析中/等待/暂停中/导出中）时 250ms 刷新进度/网速；
+    // 全部完成/暂停/出错/取消后降到 800ms，避免列表静止时还每 250ms 空转一轮
     LaunchedEffect(Unit) {
         while (true) {
             BxBridge.refreshTasks(context)
-            delay(if (TaskState.tasks.isNotEmpty()) 250L else 800L)
+            delay(if (TaskState.tasks.any { taskIsLive(it) }) 250L else 800L)
         }
     }
 
@@ -243,19 +257,24 @@ private fun BxApp() {
         modifier = Modifier
             .fillMaxSize()
             .background(BxColors.bg)
-            .then(if (dialogBackdrop != null) Modifier.layerBackdrop(dialogBackdrop) else Modifier),
+            .then(if (dialogBackdrop != null) Modifier.miuixLayerBackdrop(dialogBackdrop) else Modifier),
     ) {
             // 四页并排预加载，横向平移切换（280ms 减速），页面不销毁，不闪黑。
-            // Android 13+ 时由 Miuix layerBackdrop 把页面内容录进 backdrop 层供底栏采样；
-            // 模糊消费端 textureBlur 只生成底栏胶囊区域的小图层，不整屏模糊。
+            // 页面内容录进 Backdrop 的 LayerBackdrop，底栏外层玻璃、隐藏层和选中胶囊都从这里实时采样。
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
                     .onSizeChanged { pageWidthPx = it.width }
-                    .then(
-                        if (navBackdrop != null) Modifier.layerBackdrop(navBackdrop)
-                        else Modifier,
+                    .layerBackdrop(navBackdrop)
+                    .pagerSwipe(
+                        pageWidthPx = pageWidthPx,
+                        pageCount = 4,
+                        currentTab = { currentTab },
+                        pagerOffset = pagerOffset,
+                        scope = scope,
+                        cancelPagerAnimation = { pagerJob?.cancel() },
+                        onSettle = { selectTab(it) },
                     ),
             ) {
                 Box(
@@ -363,12 +382,12 @@ private fun BxApp() {
             }
 
 
-        // Miuix 液态玻璃底部悬浮胶囊（仅 Android 13+ 启用 textureBlur，低版本纯色降级）
+        // COUI 液态玻璃底部悬浮胶囊（和「液态导航栏」同款：模糊 + vibrancy + 透镜 + 重力高光；低版本自动降级纯色）
         LiquidGlassNavBar(
             currentTab = currentTab,
             onSelectTab = { selectTab(it) },
             backdrop = navBackdrop,
-            blurSupported = blurSupported,
+            downloadBadge = { TaskState.pendingCount },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = NavBottomMargin),
@@ -391,6 +410,66 @@ private fun BxApp() {
                 },
             )
         }
+
+        // 冷启动提示弹窗（在界面最上层弹出）
+        if (showDisclaimer) {
+            StartupDisclaimerDialog(
+                onDismiss = { showDisclaimer = false },
+                onNeverShow = {
+                    setDisclaimerHidden(context)
+                    showDisclaimer = false
+                },
+            )
+        }
     }
     }
 }
+
+/**
+ * 四页并排布局的左右滑动切页：
+ * - 跟手拖动：拖动时实时改 pagerOffset 让页面跟手平移；
+ * - 松手吸附：滑过当前页一半（或快速滑动超过速度阈值）就去相邻页，否则弹回原页；
+ * - 竖直方向的列表滚动不受影响：横向位移没超过触摸阈值就放弃本次手势。
+ */
+internal fun Modifier.pagerSwipe(
+    pageWidthPx: Int,
+    pageCount: Int,
+    currentTab: () -> Int,
+    pagerOffset: Animatable<Float, AnimationVector1D>,
+    scope: CoroutineScope,
+    cancelPagerAnimation: () -> Unit,
+    onSettle: (Int) -> Unit,
+): Modifier = this.then(
+    Modifier.pointerInput(pageWidthPx, pageCount) {
+        if (pageWidthPx <= 0 || pageCount <= 0) return@pointerInput
+        val w = pageWidthPx.toFloat()
+        val maxOffset = (pageCount - 1) * w
+        val tracker = VelocityTracker()
+        detectHorizontalDragGestures(
+            onDragStart = {
+                cancelPagerAnimation()
+                tracker.resetTracking()
+            },
+            onHorizontalDrag = { change, dragAmount ->
+                tracker.addPosition(change.uptimeMillis, change.position)
+                change.consume()
+                val target = (pagerOffset.value - dragAmount).coerceIn(0f, maxOffset)
+                scope.launch { pagerOffset.snapTo(target) }
+            },
+            onDragEnd = {
+                val vx = tracker.calculateVelocity().x
+                val base = currentTab()
+                val pos = pagerOffset.value
+                // 滑过当前页的一半 → 靠当前偏移取整到最近页
+                var target = (pos / w).roundToInt().coerceIn(0, pageCount - 1)
+                // 快速滑动：即使没滑到一半也翻到相邻页（左滑下一张、右滑上一张）
+                if (vx <= -650f) target = (base + 1).coerceIn(0, pageCount - 1)
+                else if (vx >= 650f) target = (base - 1).coerceIn(0, pageCount - 1)
+                onSettle(target)
+            },
+            onDragCancel = {
+                onSettle(currentTab())
+            },
+        )
+    },
+)
