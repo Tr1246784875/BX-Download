@@ -24,12 +24,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -70,40 +74,6 @@ private fun desaturate(color: Color, amount: Float): Color {
  * 颜色全部不透明，保证任何机型上都不会被合成放大成亮色实心块，观感就是透出卡片底色的深色玻璃。
  */
 @Stable
-private class AmbientGlassBackdrop(
-    private val base: Color,
-    private val glass: Color,
-) : Backdrop {
-    override val isCoordinatesDependent: Boolean = false
-    private val top = lerp(lerp(base, Color.White, 0.05f), glass, 0.10f)
-    private val mid = lerp(base, glass, 0.035f)
-    private val bottom = lerp(lerp(base, Color.White, 0.01f), glass, 0.10f)
-    private var cachedWidth = -1f
-    private var cachedHeight = -1f
-    private var cachedBrush: Brush? = null
-
-    override fun DrawScope.drawBackdrop(
-        density: Density,
-        coordinates: LayoutCoordinates?,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?,
-    ) {
-        val w = size.width.coerceAtLeast(1f)
-        val h = size.height.coerceAtLeast(1f)
-        val brush = cachedBrush?.takeIf { cachedWidth == w && cachedHeight == h }
-            ?: Brush.linearGradient(
-                0f to top,
-                0.45f to mid,
-                1f to bottom,
-                start = Offset(0f, 0f),
-                end = Offset(w, h),
-            ).also {
-                cachedWidth = w
-                cachedHeight = h
-                cachedBrush = it
-            }
-        drawRect(brush = brush)
-    }
-}
 
 /**
  * 液态玻璃按钮（官方 Kyant0/AndroidLiquidGlass 的 drawBackdrop 管线）。
@@ -112,6 +82,31 @@ private class AmbientGlassBackdrop(
  * @param baseColor 按钮底下真实的背景色：卡片用 BxColors.surface，黑底页眉用 BxColors.bg
  * @param fallbackBg Android 13 以下或关闭液态玻璃时的底色，默认透明
  */
+/** 按压 / 拖拽形变：按下轻微放大，拖动时跟随手势作阻尼位移；所有 GlassButton 共用同一套手感。 */
+private fun GraphicsLayerScope.applyInteractiveTransform(highlight: InteractiveHighlight) {
+    val progress = highlight.pressProgress
+    val offset = highlight.offset
+    if (progress <= 0.0001f && offset == Offset.Zero) {
+        translationX = 0f
+        translationY = 0f
+        scaleX = 1f
+        scaleY = 1f
+        return
+    }
+    val width = size.width
+    val height = size.height.coerceAtLeast(1f)
+    val scale = lerp(1f, 1f + 4.dp.toPx() / height, progress)
+    val maxOffset = size.minDimension.coerceAtLeast(1f)
+    translationX = maxOffset * tanh(0.05f * offset.x / maxOffset)
+    translationY = maxOffset * tanh(0.05f * offset.y / maxOffset)
+    val maxDragScale = 4.dp.toPx() / height
+    val offsetAngle = atan2(offset.y, offset.x)
+    scaleX = scale + maxDragScale * abs(cos(offsetAngle) * offset.x / size.maxDimension) *
+        (width / height).fastCoerceAtMost(1f)
+    scaleY = scale + maxDragScale * abs(sin(offsetAngle) * offset.y / size.maxDimension) *
+        (height / width).fastCoerceAtMost(1f)
+}
+
 @Composable
 fun GlassButton(
     onClick: () -> Unit,
@@ -189,13 +184,98 @@ fun GlassButton(
         InteractiveHighlight(animationScope, spotlightAlpha = if (enabled) 1f else 0.45f)
     }
     val glassColor = remember(tint) { desaturate(tint, 0.55f) }
-    val ambientBackdrop = remember(glassColor, baseColor) {
-        AmbientGlassBackdrop(base = baseColor, glass = glassColor)
-    }
     val realBackdrop = backdrop
     val refractionStrength = UiSettings.glassButtonRefraction.coerceIn(0f, 1f)
     val blurStrength = UiSettings.glassButtonBlur.coerceIn(0f, 1f)
     val strokeStrength = UiSettings.glassButtonStroke.coerceIn(0f, 1f)
+    // 没有真实图片采样层时（弹窗、卡片、设置页等绝大多数按钮）直接用纯 Compose 绘制环境玻璃：
+    // 不再创建 drawBackdrop 的嵌套 GraphicsLayer/RenderEffect，避免弹窗等带离屏父图层的场景里
+    // 玻璃底图被父卡片遮挡 / 错位；描边、折射高光、模糊柔光仍由三个滑条实时调节。
+    if (realBackdrop == null) {
+        val dark = BxColors.bg.luminance() < 0.5f
+        Box(
+            modifier = modifier
+                .graphicsLayer {
+                    applyInteractiveTransform(interactiveHighlight)
+                    clip = true
+                    this.shape = shape
+                }
+                .drawWithCache {
+                    val w = size.width.coerceAtLeast(1f)
+                    val h = size.height.coerceAtLeast(1f)
+                    val base = baseColor
+                    val glass = glassColor
+                    val top = lerp(lerp(base, Color.White, 0.055f), glass, 0.10f)
+                    val mid = lerp(base, glass, 0.035f)
+                    val bottom = lerp(lerp(base, Color.White, 0.015f), glass, 0.12f)
+                    val fillBrush = Brush.linearGradient(
+                        0f to top,
+                        0.45f to mid,
+                        1f to bottom,
+                        start = Offset(0f, 0f),
+                        end = Offset(w, h),
+                    )
+                    // 模糊：左上柔光范围与强度随滑条变化，模拟毛玻璃把光线揉散的感觉。
+                    val glowBrush = Brush.radialGradient(
+                        0f to Color.White.copy(alpha = 0.05f + 0.13f * refractionStrength + 0.05f * blurStrength),
+                        1f to Color.White.copy(alpha = 0f),
+                        center = Offset(w * 0.12f, 0f),
+                        radius = h * (1.0f + 0.9f * refractionStrength + 0.55f * blurStrength),
+                    )
+                    // 折射：右下角透出玻璃淡色，边缘折射高光宽度与亮度随折射度变化。
+                    val tintBrush = Brush.radialGradient(
+                        0f to glass.copy(alpha = 0.08f + 0.17f * refractionStrength),
+                        1f to glass.copy(alpha = 0f),
+                        center = Offset(w, h),
+                        radius = h * (1.1f + 0.85f * refractionStrength),
+                    )
+                    val rimWidth = (0.55f + 1.1f * refractionStrength).dp.toPx()
+                    val rimBrush = Brush.linearGradient(
+                        0f to Color.White.copy(alpha = 0.12f + 0.32f * refractionStrength),
+                        0.45f to Color.White.copy(alpha = 0.03f),
+                        1f to glass.copy(alpha = 0.08f + 0.20f * refractionStrength),
+                        start = Offset(0f, 0f),
+                        end = Offset(w, h),
+                    )
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    onDrawBehind {
+                        drawRect(brush = fillBrush)
+                        drawRect(brush = glowBrush)
+                        drawRect(brush = tintBrush)
+                        drawOutline(
+                            outline = outline,
+                            brush = rimBrush,
+                            style = Stroke(width = rimWidth, join = StrokeJoin.Round),
+                        )
+                    }
+                }
+                .then(
+                    if (strokeStrength > 0.001f) {
+                        Modifier.border(
+                            width = 0.65.dp * strokeStrength,
+                            color = BxColors.text2.copy(
+                                alpha = (if (dark) 0.30f else 0.25f) * strokeStrength,
+                            ),
+                            shape = shape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .then(interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier))
+                .padding(horizontal = contentPaddingH, vertical = contentPaddingV),
+            contentAlignment = contentAlignment,
+            content = content,
+        )
+        return
+    }
     Box(
         modifier = modifier
             // 最外层先按圆角裁剪：drawBackdrop 的折射高光、按压高光和形变都收在按钮表面内，不会溢出成方形浮层。
@@ -203,7 +283,7 @@ fun GlassButton(
             // 不再给禁用态单独套一层 alpha 0.4 的 graphicsLayer：
             // 禁用按钮和普通玻璃按钮处在同一绘制层，玻璃亮度一致，不会因为额外图层显得发暗或被压住。
             .drawBackdrop(
-                backdrop = realBackdrop ?: ambientBackdrop,
+                backdrop = realBackdrop,
                 shape = { shape },
                 effects = {
                     vibrancy()
@@ -214,37 +294,11 @@ fun GlassButton(
                 },
                 highlight = { Highlight.Default.copy(alpha = 0.55f) },
                 shadow = null,
-                layerBlock = {
-                    val progress = interactiveHighlight?.pressProgress ?: 0f
-                    val offset = interactiveHighlight?.offset ?: Offset.Zero
-                    if (progress <= 0.0001f && offset == Offset.Zero) {
-                        translationX = 0f
-                        translationY = 0f
-                        scaleX = 1f
-                        scaleY = 1f
-                    } else {
-                        val width = size.width
-                        val height = size.height
-                        val scale = lerp(1f, 1f + 4.dp.toPx() / height.coerceAtLeast(1f), progress)
-                        val maxOffset = size.minDimension.coerceAtLeast(1f)
-                        translationX = maxOffset * tanh(0.05f * offset.x / maxOffset)
-                        translationY = maxOffset * tanh(0.05f * offset.y / maxOffset)
-                        val maxDragScale = 4.dp.toPx() / height.coerceAtLeast(1f)
-                        val offsetAngle = atan2(offset.y, offset.x)
-                        scaleX = scale + maxDragScale * abs(cos(offsetAngle) * offset.x / size.maxDimension) *
-                            (width / height).fastCoerceAtMost(1f)
-                        scaleY = scale + maxDragScale * abs(sin(offsetAngle) * offset.y / size.maxDimension) *
-                            (height / width).fastCoerceAtMost(1f)
-                    }
-                },
+                layerBlock = { applyInteractiveTransform(interactiveHighlight) },
                 onDrawSurface = {
-                    if (realBackdrop != null) {
-                        // 真实采样时只留一层很薄的玻璃色与白色提亮，保证底下内容清晰可见又能看出玻璃质感
-                        drawRect(glassColor.copy(alpha = 0.08f))
-                        drawRect(Color.White.copy(alpha = 0.03f))
-                    } else {
-                        drawRect(Color.White.copy(alpha = 0.02f))
-                    }
+                    // 真实采样时只留一层很薄的玻璃色与白色提亮，保证底下内容清晰可见又能看出玻璃质感
+                    drawRect(glassColor.copy(alpha = 0.08f))
+                    drawRect(Color.White.copy(alpha = 0.03f))
                 },
             )
             .then(

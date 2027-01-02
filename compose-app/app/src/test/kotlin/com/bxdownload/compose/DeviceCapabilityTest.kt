@@ -118,24 +118,49 @@ class DeviceCapabilityTest {
         rule.onNodeWithTag("glass_stroke_slider").assertExists()
     }
 
-    /** 不支持的机型：展开后两个子选项与渐进模糊副标题标注不支持，开关置灰且点击无效、不改设置。 */
+    /** 不支持的机型：效果设置整块折叠隐藏（不渲染置灰的开关 / 卡片），也不会改动任何设置。 */
     @Test
-    fun unsupportedDeviceGraysOutSwitches() {
+    fun unsupportedDeviceCollapsesEffectSettings() {
         showSettings(supported = false)
-        toggleLiquidGlassCard()
-        scrollToText("液态玻璃导航栏")
-        rule.onNodeWithText("当前机型不支持（需 Android 13 及以上），已自动使用纯色胶囊").assertDoesNotExist()
-        rule.onNodeWithText("液态玻璃导航栏").performClick()
-        scrollToText("液态玻璃按钮")
-        rule.onNodeWithText("当前机型不支持（需 Android 13 及以上），已自动使用普通按钮").assertDoesNotExist()
-        rule.onNodeWithText("液态玻璃按钮").performClick()
-        scrollToText("渐进模糊")
-        rule.onNodeWithText("当前机型不支持（需 Android 13 及以上），已自动使用顶部渐变淡出").assertDoesNotExist()
-        rule.onNodeWithText("渐进模糊").performClick()
-        rule.waitForIdle()
+        rule.onNodeWithTag("liquid_glass_card").assertDoesNotExist()
+        rule.onNodeWithTag("edge_blur_card").assertDoesNotExist()
+        rule.onNodeWithText("液态玻璃").assertDoesNotExist()
+        rule.onNodeWithText("渐进模糊").assertDoesNotExist()
+        rule.onNodeWithText("效果").assertDoesNotExist()
         assert(UiSettings.liquidGlassNav) { "不支持的机型上液态玻璃导航栏开关不应被拨动" }
         assert(UiSettings.liquidGlassButton) { "不支持的机型上液态玻璃按钮开关不应被拨动" }
         assert(UiSettings.edgeBlur) { "不支持的机型上渐进模糊开关不应被拨动" }
+    }
+
+    /** 关闭「液态玻璃按钮」后，依赖它的三条调节滑条直接折叠收起；重新开启后恢复。 */
+    @Test
+    fun turningOffLiquidGlassButtonCollapsesTuningSliders() {
+        showSettings(supported = true)
+        toggleLiquidGlassCard()
+        scrollToText("折射度")
+        rule.onNodeWithTag("glass_refraction_slider").assertExists()
+        rule.onNodeWithTag("glass_blur_slider").assertExists()
+        rule.onNodeWithTag("glass_stroke_slider").assertExists()
+
+        scrollToText("液态玻璃按钮")
+        rule.onNodeWithText("液态玻璃按钮").performClick()
+        rule.waitForIdle()
+        assert(!UiSettings.liquidGlassButton) { "点击应关闭液态玻璃按钮" }
+        rule.onNodeWithTag("glass_refraction_slider").assertDoesNotExist()
+        rule.onNodeWithTag("glass_blur_slider").assertDoesNotExist()
+        rule.onNodeWithTag("glass_stroke_slider").assertDoesNotExist()
+        rule.onNodeWithText("折射度").assertDoesNotExist()
+        rule.onNodeWithText("模糊").assertDoesNotExist()
+        rule.onNodeWithText("描边").assertDoesNotExist()
+
+        scrollToText("液态玻璃按钮")
+        rule.onNodeWithText("液态玻璃按钮").performClick()
+        rule.waitForIdle()
+        assert(UiSettings.liquidGlassButton) { "再次点击应重新开启液态玻璃按钮" }
+        scrollToText("折射度")
+        rule.onNodeWithTag("glass_refraction_slider").assertExists()
+        rule.onNodeWithTag("glass_blur_slider").assertExists()
+        rule.onNodeWithTag("glass_stroke_slider").assertExists()
     }
 
     /** 支持的机型：展开后两个子开关与渐进模糊分别独立生效。 */

@@ -233,7 +233,7 @@ class AppUpdateTest {
             val tm = TaskManager.get(ctx)
             tm.cancelUpdateTask()
             tm.getUpdateTask()?.let { tm.forgetUpdateTask(it) }
-            val controller = UpdateController(ctx, scope, "6.20.20-compose")
+            val controller = UpdateController(ctx, scope, "6.20.21-compose")
             val info = UpdateInfo(
                 tagName = "v6.20.21",
                 versionName = "6.20.21",

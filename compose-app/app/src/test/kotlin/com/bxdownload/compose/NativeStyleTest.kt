@@ -69,7 +69,7 @@ class NativeStyleTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             val controller = remember {
-                UpdateController(rule.activity.applicationContext, scope, "6.20.20-compose")
+                UpdateController(rule.activity.applicationContext, scope, "6.20.21-compose")
             }
             BxTheme {
                 SettingsScreen(onBack = {}, supported = true, updateController = controller)
@@ -97,7 +97,7 @@ class NativeStyleTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             val controller = remember {
-                UpdateController(ctx, scope, "6.20.20-compose").apply {
+                UpdateController(ctx, scope, "6.20.21-compose").apply {
                     setStateForTest(UpdateUiState.Available(available))
                 }
             }
@@ -130,7 +130,7 @@ class NativeStyleTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             val controller = remember {
-                UpdateController(ctx, scope, "6.20.20-compose").apply {
+                UpdateController(ctx, scope, "6.20.21-compose").apply {
                     setStateForTest(UpdateUiState.Available(available))
                 }
             }
@@ -206,24 +206,14 @@ class NativeStyleTest {
         rule.waitForIdle()
         assert(UiSettings.nativeStyle) { "点「原生安卓」预览卡应切到原生风格" }
 
-        scrollToText("液态玻璃")
-        rule.onNodeWithText("原生安卓风格下由 Material 3 控件接管，不启用液态玻璃").assertDoesNotExist()
-        rule.onNodeWithText("液态玻璃").performClick()
-        rule.waitForIdle()
-        scrollToText("液态玻璃导航栏")
-        rule.onNodeWithText("原生安卓风格下不启用（底栏为 Material 3 悬浮胶囊）").assertDoesNotExist()
-        rule.onNodeWithText("液态玻璃导航栏").performClick()
-        scrollToText("液态玻璃按钮")
-        rule.onNodeWithText("原生安卓风格下不启用（按钮为 Clean Material 3 样式）").assertDoesNotExist()
-        rule.onNodeWithText("液态玻璃按钮").performClick()
-        rule.waitForIdle()
+        // 原生安卓风格下效果区整块折叠：液态玻璃 / 渐进模糊都不再渲染，也不会出现置灰开关
+        rule.onNodeWithTag("liquid_glass_card").assertDoesNotExist()
+        rule.onNodeWithTag("edge_blur_card").assertDoesNotExist()
+        rule.onNodeWithText("液态玻璃").assertDoesNotExist()
+        rule.onNodeWithText("渐进模糊").assertDoesNotExist()
+        rule.onNodeWithText("效果").assertDoesNotExist()
         assert(UiSettings.liquidGlassNav) { "原生安卓风格下液态玻璃导航栏设置不应被拨动" }
         assert(UiSettings.liquidGlassButton) { "原生安卓风格下液态玻璃按钮设置不应被拨动" }
-
-        scrollToText("渐进模糊")
-        rule.onNodeWithText("原生安卓风格下不启用（顶栏为纯色 Material 3 顶栏）").assertDoesNotExist()
-        rule.onNodeWithText("渐进模糊").performClick()
-        rule.waitForIdle()
         assert(UiSettings.edgeBlur) { "原生安卓风格下渐进模糊设置不应被拨动" }
 
         // 再点回「液态玻璃」预览卡：回到默认液态玻璃风格

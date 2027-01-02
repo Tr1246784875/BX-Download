@@ -2,7 +2,9 @@ package com.bxdownload.compose
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -29,7 +31,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -42,14 +45,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -67,6 +74,7 @@ import com.bxdownload.compose.glassbar.GlassButton
 import io.github.suqi8.coui.kmp.blur.Backdrop
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.theme.LocalContentColor
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -125,10 +133,17 @@ internal fun SettingsScreen(
             SectionLabel(text = "深浅模式", modifier = Modifier.padding(top = 20.dp).padding(start = 6.dp).padding(bottom = 8.dp))
             ThemeModeCard()
 
-            SectionLabel(text = "效果", modifier = Modifier.padding(top = 20.dp).padding(start = 6.dp).padding(bottom = 8.dp))
-            LiquidGlassCard(supported = supported)
-            Spacer(Modifier.height(10.dp))
-            EdgeBlurCard(supported = supported)
+            // 效果区：只有液态玻璃风格且设备支持模糊时才出现；不可用（原生风格 / 低版本设备）时整块收起，
+            // 不再把不可用的开关和滑条留在页面上置灰。
+            val effectUsable = supported && !native
+            SmoothExpand(visible = effectUsable, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    SectionLabel(text = "效果", modifier = Modifier.padding(top = 20.dp).padding(start = 6.dp).padding(bottom = 8.dp))
+                    LiquidGlassCard(supported = supported)
+                    Spacer(Modifier.height(10.dp))
+                    EdgeBlurCard(supported = supported)
+                }
+            }
             Spacer(Modifier.height(20.dp))
             SectionLabel(text = "更新", modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
             UpdateCard(updateController)
@@ -681,6 +696,8 @@ internal fun LiquidGlassCard(supported: Boolean = isBlurEffectsSupported()) {
     val context = LocalContext.current
     val native = UiSettings.nativeStyle
     val usable = supported && !native
+    // 不可用（不支持模糊或原生安卓风格）时直接不渲染，由调用方的 SmoothExpand 收起整块设置。
+    if (!usable) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 270f else 90f,
@@ -730,56 +747,63 @@ internal fun LiquidGlassCard(supported: Boolean = isBlurEffectsSupported()) {
                     CardDivider()
                     SettingsSwitchRow(
                         title = "液态玻璃导航栏",
-                        checked = usable && UiSettings.liquidGlassNav,
-                        enabled = usable,
+                        checked = UiSettings.liquidGlassNav,
+                        enabled = true,
                         onCheckedChange = { UiSettings.setLiquidGlassNav(context, it) },
                     )
                     CardDivider()
                     SettingsSwitchRow(
                         title = "液态玻璃按钮",
-                        checked = usable && UiSettings.liquidGlassButton,
-                        enabled = usable,
+                        checked = UiSettings.liquidGlassButton,
+                        enabled = true,
                         onCheckedChange = { UiSettings.setLiquidGlassButton(context, it) },
                     )
-                    CardDivider()
-                    val tuneEnabled = usable && UiSettings.liquidGlassButton
-                    GlassSliderRow(
-                        title = "折射度",
-                        value = UiSettings.glassButtonRefraction,
-                        enabled = tuneEnabled,
-                        testTag = "glass_refraction_slider",
-                        onChange = { UiSettings.setGlassButtonRefraction(context, it) },
-                    )
-                    GlassSliderRow(
-                        title = "模糊",
-                        value = UiSettings.glassButtonBlur,
-                        enabled = tuneEnabled,
-                        testTag = "glass_blur_slider",
-                        onChange = { UiSettings.setGlassButtonBlur(context, it) },
-                    )
-                    GlassSliderRow(
-                        title = "描边",
-                        value = UiSettings.glassButtonStroke,
-                        enabled = tuneEnabled,
-                        testTag = "glass_stroke_slider",
-                        onChange = { UiSettings.setGlassButtonStroke(context, it) },
-                    )
+                    // 关闭「液态玻璃按钮」后，依赖它的三条参数滑条直接折叠收起，不再置灰占位。
+                    SmoothExpand(
+                        visible = UiSettings.liquidGlassButton,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            CardDivider()
+                            GlassSliderRow(
+                                title = "折射度",
+                                value = UiSettings.glassButtonRefraction,
+                                testTag = "glass_refraction_slider",
+                                onChange = { UiSettings.setGlassButtonRefraction(context, it) },
+                            )
+                            GlassSliderRow(
+                                title = "模糊",
+                                value = UiSettings.glassButtonBlur,
+                                testTag = "glass_blur_slider",
+                                onChange = { UiSettings.setGlassButtonBlur(context, it) },
+                            )
+                            GlassSliderRow(
+                                title = "描边",
+                                value = UiSettings.glassButtonStroke,
+                                testTag = "glass_stroke_slider",
+                                onChange = { UiSettings.setGlassButtonStroke(context, it) },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** 液态玻璃按钮参数滑条：折射度 / 模糊 / 描边，0%～100% 实时作用到全局 GlassButton。 */
+/** 液态玻璃按钮参数滑条：折射度 / 模糊 / 描边，0%～100% 实时作用到全局 GlassButton。滑轨和滑块都是玻璃质感。 */
 @Composable
 private fun GlassSliderRow(
     title: String,
     value: Float,
-    enabled: Boolean,
     testTag: String,
     onChange: (Float) -> Unit,
 ) {
     val safeValue = value.coerceIn(0f, 1f)
+    val sliderState = rememberSliderState(value = safeValue, steps = 0, trackRange = 0f..1f)
+    LaunchedEffect(safeValue) {
+        if (abs(sliderState.value - safeValue) > 0.0001f) sliderState.value = safeValue
+    }
     Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -787,38 +811,192 @@ private fun GlassSliderRow(
         ) {
             Tx(
                 text = title,
-                color = if (enabled) BxColors.text else BxColors.hint,
+                color = BxColors.text,
                 size = 14,
                 bold = true,
                 modifier = Modifier.weight(1f),
             )
             Tx(
                 text = "${(safeValue * 100f).roundToInt()}%",
-                color = if (enabled) BxColors.text2 else BxColors.hint,
+                color = BxColors.text2,
                 size = 12,
             )
         }
         Slider(
-            value = safeValue,
+            state = sliderState,
             onValueChange = { onChange(it.coerceIn(0f, 1f)) },
-            enabled = enabled,
-            valueRange = 0f..1f,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(30.dp)
                 .testTag(testTag),
-            colors = SliderDefaults.colors(
-                thumbColor = BxColors.primary,
-                activeTrackColor = BxColors.primary,
-                inactiveTrackColor = BxColors.track,
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent,
-                disabledThumbColor = BxColors.hint,
-                disabledActiveTrackColor = BxColors.hint.copy(alpha = 0.45f),
-                disabledInactiveTrackColor = BxColors.track,
-            ),
+            thumb = { GlassSliderThumb(dragging = it.isDragging) },
+            track = { GlassSliderTrack(state = it) },
         )
     }
+}
+
+/** 玻璃滑轨：胶囊形半透明玻璃槽 + 玻璃质感蓝色激活段 + 细玻璃高光。 */
+@Composable
+private fun GlassSliderTrack(state: SliderState) {
+    val fraction = state.coercedValueAsFraction.coerceIn(0f, 1f)
+    val dark = BxColors.bg.luminance() < 0.5f
+    Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+        val barHeight = 12.dp.toPx()
+        val top = (size.height - barHeight) / 2f
+        val width = size.width
+        val radius = CornerRadius(barHeight / 2f, barHeight / 2f)
+        // 玻璃槽：上亮下暗的半透明胶囊 + 内侧细描边
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (dark) 0.11f else 0.50f),
+                0.5f to Color.White.copy(alpha = if (dark) 0.05f else 0.28f),
+                1f to Color.White.copy(alpha = if (dark) 0.025f else 0.16f),
+                startY = top,
+                endY = top + barHeight,
+            ),
+            topLeft = Offset(0f, top),
+            size = Size(width, barHeight),
+            cornerRadius = radius,
+        )
+        drawRoundRect(
+            color = BxColors.stroke.copy(alpha = if (dark) 0.55f else 0.75f),
+            topLeft = Offset(0.5.dp.toPx(), top + 0.5.dp.toPx()),
+            size = Size(width - 1.dp.toPx(), barHeight - 1.dp.toPx()),
+            cornerRadius = radius,
+            style = Stroke(width = 0.75.dp.toPx()),
+        )
+        // 已调节部分：蓝色玻璃激活段
+        if (fraction > 0.001f) {
+            val activeWidth = (width * fraction).coerceIn(barHeight, width)
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0f to lerp(BxColors.primary, Color.White, 0.42f),
+                    0.45f to BxColors.primary,
+                    1f to lerp(BxColors.primary, Color.Black, 0.16f),
+                    startY = top,
+                    endY = top + barHeight,
+                ),
+                topLeft = Offset(0f, top),
+                size = Size(activeWidth, barHeight),
+                cornerRadius = radius,
+            )
+            // 激活段顶部玻璃反光
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.34f),
+                    1f to Color.White.copy(alpha = 0f),
+                    startY = top + 1.dp.toPx(),
+                    endY = top + barHeight * 0.52f,
+                ),
+                topLeft = Offset(1.dp.toPx(), top + 1.dp.toPx()),
+                size = Size((activeWidth - 2.dp.toPx()).coerceAtLeast(1f), barHeight * 0.46f),
+                cornerRadius = CornerRadius(barHeight * 0.23f, barHeight * 0.23f),
+            )
+            // 激活段边缘高光
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    0f to Color.White.copy(alpha = 0.45f),
+                    1f to Color.White.copy(alpha = 0.08f),
+                    start = Offset(0f, top),
+                    end = Offset(activeWidth, top + barHeight),
+                ),
+                topLeft = Offset(0.5.dp.toPx(), top + 0.5.dp.toPx()),
+                size = Size((activeWidth - 1.dp.toPx()).coerceAtLeast(1f), barHeight - 1.dp.toPx()),
+                cornerRadius = radius,
+                style = Stroke(width = 0.8.dp.toPx()),
+            )
+        }
+    }
+}
+
+/** 玻璃滑块：像一颗带高光、底层折射和细描边的玻璃珠，拖动时轻微放大并透出柔光。 */
+@Composable
+private fun GlassSliderThumb(dragging: Boolean) {
+    val scale by animateFloatAsState(
+        targetValue = if (dragging) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 620f),
+        label = "glassThumbScale",
+    )
+    val glow by animateFloatAsState(
+        targetValue = if (dragging) 1f else 0f,
+        animationSpec = tween(durationMillis = 160),
+        label = "glassThumbGlow",
+    )
+    val dark = BxColors.bg.luminance() < 0.5f
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .drawBehind {
+                val center = this.center
+                val radius = size.minDimension / 2f - 1.dp.toPx()
+                val primary = BxColors.primary
+                // 拖动柔光
+                if (glow > 0.001f) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            0f to primary.copy(alpha = 0.34f * glow),
+                            0.6f to primary.copy(alpha = 0.14f * glow),
+                            1f to Color.Transparent,
+                            center = center,
+                            radius = radius * 1.55f,
+                        ),
+                        radius = radius * 1.55f,
+                        center = center,
+                    )
+                }
+                // 玻璃球体：上亮下深的蓝色渐变
+                drawCircle(
+                    brush = Brush.verticalGradient(
+                        0f to lerp(primary, Color.White, 0.46f),
+                        0.48f to primary,
+                        1f to lerp(primary, Color.Black, 0.22f),
+                        startY = center.y - radius,
+                        endY = center.y + radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+                // 左上高光
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color.White.copy(alpha = if (dark) 0.72f else 0.80f),
+                        0.5f to Color.White.copy(alpha = 0.20f),
+                        1f to Color.Transparent,
+                        center = Offset(center.x - radius * 0.30f, center.y - radius * 0.36f),
+                        radius = radius * 0.78f,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+                // 右下折射透光
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color.White.copy(alpha = 0.26f),
+                        1f to Color.Transparent,
+                        center = Offset(center.x + radius * 0.36f, center.y + radius * 0.42f),
+                        radius = radius * 0.66f,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+                // 玻璃细描边
+                drawCircle(
+                    brush = Brush.linearGradient(
+                        0f to Color.White.copy(alpha = 0.88f),
+                        0.48f to Color.White.copy(alpha = 0.10f),
+                        1f to Color.White.copy(alpha = 0.42f),
+                        start = Offset(center.x - radius, center.y - radius),
+                        end = Offset(center.x + radius, center.y + radius),
+                    ),
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = 1.1.dp.toPx()),
+                )
+            },
+    )
 }
 
 /** 渐进模糊卡片（和液态玻璃分开的独立设置卡）。 */
@@ -827,19 +1005,20 @@ internal fun EdgeBlurCard(supported: Boolean = isBlurEffectsSupported()) {
     val context = LocalContext.current
     val native = UiSettings.nativeStyle
     val usable = supported && !native
+    if (!usable) return
     BxCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("edge_blur_card")
-            .settingsPressable(enabled = usable) {
+            .settingsPressable(enabled = true) {
                 UiSettings.setEdgeBlur(context, !UiSettings.edgeBlur)
             },
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
             SettingsSwitchRow(
                 title = "渐进模糊",
-                checked = usable && UiSettings.edgeBlur,
-                enabled = usable,
+                checked = UiSettings.edgeBlur,
+                enabled = true,
                 scaleOnPress = false,
                 onCheckedChange = { UiSettings.setEdgeBlur(context, it) },
             )
