@@ -28,6 +28,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
 /**
+ * 更新弹窗宿主：只受冷启动提示弹窗 [showDisclaimer] 避让，不受设置二级页影响。
+ * BxDialog 是独立窗口，盖在整个 Activity 内容之上；在设置页点「检查更新 / 立即更新」后立刻就能看到更新弹窗，
+ * 不需要先返回一级界面（之前用 `!showSettings` 门控导致手动检查结果只在返回一级页后才弹出来）。
+ */
+@Composable
+internal fun BxUpdateDialogHost(
+    controller: UpdateController,
+    showDisclaimer: Boolean,
+) {
+    if (!showDisclaimer) BxUpdateDialog(controller)
+}
+
+/**
  * 发现新版本 / 下载进度 / 下载完成 / 下载失败 共用同一个 BxDialog，
  * 状态变化时原地刷新内容，不反复弹入弹出。
  * 自定义按钮不直接改状态，而是通过 dismissSignal 走 BxDialog 的退场动画后再关闭。

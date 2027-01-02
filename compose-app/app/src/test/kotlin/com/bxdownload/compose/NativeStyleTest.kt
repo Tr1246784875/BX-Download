@@ -1,10 +1,13 @@
 package com.bxdownload.compose
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -66,7 +69,7 @@ class NativeStyleTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             val controller = remember {
-                UpdateController(rule.activity.applicationContext, scope, "6.20.16-compose")
+                UpdateController(rule.activity.applicationContext, scope, "6.20.17-compose")
             }
             BxTheme {
                 SettingsScreen(onBack = {}, supported = true, updateController = controller)
@@ -76,6 +79,65 @@ class NativeStyleTest {
         rule.onNode(hasScrollAction()).performScrollToNode(hasText("检查更新"))
         rule.waitForIdle()
         rule.onNodeWithText("检查更新").assertExists()
+    }
+
+    /** 设置二级页打开时，「检查更新」发现新版本的更新弹窗要直接显示在当前设置页之上（不再只出现在一级界面）。 */
+    @Test
+    fun updateDialogShowsDirectlyAboveSettingsPage() {
+        val ctx = rule.activity.applicationContext
+        freshSettings()
+        val available = UpdateInfo(
+            tagName = "v6.30.0",
+            versionName = "6.30.0",
+            notes = "修复问题\n优化体验",
+            apkUrl = "https://example.com/app.apk",
+            apkSize = 2L * 1024 * 1024,
+            releaseUrl = "https://github.com/Tr1246784875/BX-Download/releases/tag/v6.30.0",
+        )
+        rule.setContent {
+            val scope = rememberCoroutineScope()
+            val controller = remember {
+                UpdateController(ctx, scope, "6.20.18-compose").apply {
+                    setStateForTest(UpdateUiState.Available(available))
+                }
+            }
+            BxTheme {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    SettingsScreen(onBack = {}, supported = true, updateController = controller)
+                    // 与 MainActivity 一致：不再用 showSettings 隐藏更新弹窗
+                    BxUpdateDialogHost(controller = controller, showDisclaimer = false)
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("发现新版本 v6.30.0").assertExists()
+        rule.onNodeWithText("立即更新").assertExists()
+    }
+
+    /** 冷启动提示弹窗仍优先：显示启动提示时不叠出更新弹窗。 */
+    @Test
+    fun updateDialogStillWaitsForDisclaimer() {
+        val ctx = rule.activity.applicationContext
+        freshSettings()
+        val available = UpdateInfo(
+            tagName = "v6.30.0",
+            versionName = "6.30.0",
+            notes = "",
+            apkUrl = "https://example.com/app.apk",
+            apkSize = 1024L,
+            releaseUrl = "https://github.com/Tr1246784875/BX-Download/releases/tag/v6.30.0",
+        )
+        rule.setContent {
+            val scope = rememberCoroutineScope()
+            val controller = remember {
+                UpdateController(ctx, scope, "6.20.18-compose").apply {
+                    setStateForTest(UpdateUiState.Available(available))
+                }
+            }
+            BxTheme { BxUpdateDialogHost(controller = controller, showDisclaimer = true) }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("发现新版本 v6.30.0").assertDoesNotExist()
     }
 
     @After

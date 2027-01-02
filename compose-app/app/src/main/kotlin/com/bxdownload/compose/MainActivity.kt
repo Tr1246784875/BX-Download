@@ -719,10 +719,12 @@ private fun BxApp() {
             )
         }
 
-        // GitHub Releases 自动更新弹窗（不盖在启动提示 / 设置二级页上）
-        if (!showDisclaimer && !showSettings) {
-            BxUpdateDialog(updateController)
-        }
+        // GitHub Releases 更新弹窗：只避让冷启动提示弹窗，设置二级页打开时也要能弹在设置页之上
+        // （设置页「检查更新」发现新版本 / 下载进度 / 安装提示都在当前页面当场显示，不再等返回一级页）
+        BxUpdateDialogHost(
+            controller = updateController,
+            showDisclaimer = showDisclaimer,
+        )
 
         // 冷启动提示弹窗（在界面最上层弹出）
         if (showDisclaimer) {

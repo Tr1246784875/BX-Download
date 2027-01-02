@@ -407,6 +407,11 @@ internal class UpdateController(
     var isChecking by mutableStateOf(false)
         private set
 
+    /** 仅测试用：直接设置弹窗状态，不发起网络检查或真实下载。 */
+    internal fun setStateForTest(newState: UpdateUiState) {
+        state = newState
+    }
+
     private var observeJob: Job? = null
     private var activeTask: DownloadTask? = null
 
