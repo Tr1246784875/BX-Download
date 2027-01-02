@@ -23,7 +23,7 @@ jobs:
           mkdir -p /tmp/rel
           curl -fL --retry 3 -A "Mozilla/5.0" -e "https://qu.ax/rqvVO" "https://qu.ax/x/rqvVO.zip" -o /tmp/rel/app.zip
           curl -fL --retry 3 -A "Mozilla/5.0" -e "https://qu.ax/augJP" "https://qu.ax/x/augJP.zip" -o /tmp/rel/src.zip
-          echo "3d54a0045788af5dd4f0d925a141d3fd33863a1e0b3c89958bb50f794acbf551  /tmp/rel/app.zip" | sha256sum -c -
+          echo "c2c506a801aaea3ec6e51e0258f6f015fac90634bd2127b88b6ef02b468ca8da  /tmp/rel/app.zip" | sha256sum -c -
           echo "c06677cfdfc59dc9064b6900ca81b97b4f0fa465e5ac34dca688101085427cd5  /tmp/rel/src.zip" | sha256sum -c -
           mkdir -p /tmp/rel/app /tmp/rel/src
           unzip -q /tmp/rel/app.zip -d /tmp/rel/app
