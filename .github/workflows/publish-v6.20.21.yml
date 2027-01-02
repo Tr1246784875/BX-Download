@@ -1,0 +1,80 @@
+name: publish-v6.20.21
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v6.20.21.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download verified build artifacts
+        run: |
+          mkdir -p /tmp/rel
+          curl -fL --retry 3 -A "Mozilla/5.0" -e "https://qu.ax/rqvVO" "https://qu.ax/x/rqvVO.zip" -o /tmp/rel/app.zip
+          curl -fL --retry 3 -A "Mozilla/5.0" -e "https://qu.ax/augJP" "https://qu.ax/x/augJP.zip" -o /tmp/rel/src.zip
+          echo "3d54a0045788af5dd4f0d925a141d3fd33863a1e0b3c89958bb50f794acbf551  /tmp/rel/app.zip" | sha256sum -c -
+          echo "c06677cfdfc59dc9064b6900ca81b97b4f0fa465e5ac34dca688101085427cd5  /tmp/rel/src.zip" | sha256sum -c -
+          mkdir -p /tmp/rel/app /tmp/rel/src
+          unzip -q /tmp/rel/app.zip -d /tmp/rel/app
+          unzip -q /tmp/rel/src.zip -d /tmp/rel/src
+          echo "3d54a0045788af5dd4f0d925a141d3fd33863a1e0b3c89958bb50f794acbf551  /tmp/rel/app/app.apk" | sha256sum -c -
+          ls -la /tmp/rel/app /tmp/rel/src
+
+      - name: Update repository artifacts and source
+        run: |
+          set -e
+          COMPOSE_SRC="$(find /tmp/rel/src -maxdepth 3 -type d -name compose-app | head -n 1)"
+          test -n "$COMPOSE_SRC"
+          rm -rf compose-app
+          cp -a "$COMPOSE_SRC" ./compose-app
+          cp /tmp/rel/app/app.apk "BX下载.apk"
+          cp /tmp/rel/src.zip "BX下载-v6.20.21-compose-源码.zip"
+          cp /tmp/rel/src.zip "BX下载.zip"
+          cp /tmp/rel/app/app.apk "apk/BX下载-compose-v6.20.21-测试版.apk"
+          cat > /tmp/rel/notes.md <<'NOTES'
+          ## BX下载 v6.20.21-compose（versionCode 118）
+
+          - **修复更新弹窗等玻璃按钮的图层问题**：弹窗、卡片、设置页等没有真实图片采样层的按钮改用直接裁剪在按钮圆角内的环境玻璃绘制，不再嵌套离屏 Backdrop 图层，避免「立即更新」等按钮的玻璃底/高光被父卡片遮挡或溢出成方形。
+          - **设置页三条滑条改成玻璃质感**：折射度、模糊、描边的滑轨与滑块均为玻璃样式（胶囊玻璃槽、蓝色玻璃激活段、带高光与细描边的玻璃滑块），拖动时轻微放大并透出柔光。
+          - **不可用设置直接折叠**：不支持模糊或原生安卓风格时整个「效果」区不再显示；关闭「液态玻璃按钮」后，依赖它的折射度/模糊/描边滑条直接折叠收起，不再置灰占位。
+          - 保留 6.20.20 的全部修复：更新弹窗关闭后后台更新任务与通知继续、多线程分段下载与断点续传；链接页收起输入法后不再弹回键盘。
+
+          **SHA-256**：`3d54a0045788af5dd4f0d925a141d3fd33863a1e0b3c89958bb50f794acbf551`
+
+          覆盖安装即可，包名 `com.bxdownload.compose`（与旧 Java 版 `com.bxdownload` 不同，可并存）；账号、下载记录与设置均保留。
+          NOTES
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "release: BX下载 v6.20.21-compose (118)"
+          git pull --rebase origin main
+          git push origin main
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          cp /tmp/rel/app/app.apk /tmp/rel/app.apk
+          cp /tmp/rel/src.zip "/tmp/rel/BX下载-v6.20.21-compose-源码.zip"
+          gh release create v6.20.21 /tmp/rel/app.apk "/tmp/rel/BX下载-v6.20.21-compose-源码.zip" --title "v6.20.21" --notes-file /tmp/rel/notes.md --latest
+          gh release view v6.20.21 --json tagName,url,assets
+
+      - name: Remove temporary publish workflow
+        run: |
+          set -e
+          git rm .github/workflows/publish-v6.20.21.yml
+          git commit -m "chore: remove temporary publish workflow"
+          git pull --rebase origin main
+          git push origin main
