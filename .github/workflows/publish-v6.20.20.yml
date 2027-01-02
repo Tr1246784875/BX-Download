@@ -1,0 +1,75 @@
+name: Publish v6.20.20
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-v6.20.20.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download and verify assets
+        run: |
+          set -euo pipefail
+          curl -L --retry 4 --retry-delay 3 -A "Mozilla/5.0" -e "https://qu.ax/HN5iu" -o /tmp/app.apk "https://qu.ax/x/HN5iu.zip"
+          curl -L --retry 4 --retry-delay 3 -A "Mozilla/5.0" -e "https://qu.ax/fu2Fl" -o /tmp/src.zip "https://qu.ax/x/fu2Fl.zip"
+          echo "4cd5b970a20ba14d9d3382d4869197ae3f9179aceeb725adf7352c6c758bc0dc  /tmp/app.apk" | sha256sum -c -
+          echo "5c097b659e267433e0f5ad2576835b71d32c9c924832a144330ab1c96349f82e  /tmp/src.zip" | sha256sum -c -
+          ls -lh /tmp/app.apk /tmp/src.zip
+
+      - name: Update source and commit
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/bxsrc && mkdir -p /tmp/bxsrc
+          unzip -q /tmp/src.zip -d /tmp/bxsrc
+          test -d "/tmp/bxsrc/BX下载/compose-app"
+          rm -rf compose-app
+          cp -r "/tmp/bxsrc/BX下载/compose-app" compose-app
+          cp /tmp/app.apk "BX下载.apk"
+          cp /tmp/app.apk "apk/BX下载-compose-v6.20.20.apk"
+          cp /tmp/src.zip "BX下载.zip"
+          cp /tmp/src.zip "BX下载-v6.20.20-compose-源码.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release v6.20.20"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/rel
+          cp /tmp/app.apk /tmp/rel/app.apk
+          cp /tmp/src.zip "/tmp/rel/BX下载-v6.20.20-compose-源码.zip"
+          cat > /tmp/notes.md <<'NOTES'
+          v6.20.20（versionCode 117，基于 v6.20.19 打包，可覆盖安装，账号与设置保留）：
+
+          1. 更新弹窗「立即更新」等玻璃按钮的高光/按压图层收在按钮圆角表面内，不再有浅灰方块高光溢出；
+          2. 图集结果页禁用态「下载所选」等按钮恢复按压形变/回弹动效（禁用态高光减弱）；
+          3. 全局玻璃按钮默认描边再减细一点；
+          4. 修复关闭前台更新弹窗后后台更新任务和进度通知一起消失：现在关闭弹窗只隐藏界面，多线程下载与前台进度通知继续；点通知或回到软件会自动接回进度/安装弹窗；只有点「取消」才真正取消下载；
+          5. 设置 → 液态玻璃卡片新增「折射度 / 模糊 / 描边」三个滑条，可实时调节全局液态玻璃按钮效果并持久化保存；
+          6. 链接页输入链接后收起输入法会清除输入框焦点，不再自动弹回键盘。
+          NOTES
+          gh release create v6.20.20 /tmp/rel/app.apk "/tmp/rel/BX下载-v6.20.20-compose-源码.zip" --title "v6.20.20" --notes-file /tmp/notes.md --latest
+
+      - name: Remove temporary workflow
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm .github/workflows/publish-v6.20.20.yml
+          git commit -m "Remove temporary publish workflow"
+          git push origin HEAD:main
