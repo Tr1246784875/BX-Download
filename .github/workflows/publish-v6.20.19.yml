@@ -1,0 +1,45 @@
+name: Publish v6.20.19
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-v6.20.19.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch assets and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/publish /tmp/unpack apk
+          curl -fL --connect-timeout 20 --max-time 240 -A "Mozilla/5.0" -e "https://qu.ax/AAWRl" --retry 2 --retry-all-errors -o /tmp/publish/app.apk "https://qu.ax/x/AAWRl.zip"
+          curl -fL --connect-timeout 20 --max-time 120 -A "Mozilla/5.0" -e "https://qu.ax/mfCqD" --retry 2 --retry-all-errors -o /tmp/publish/src.zip "https://qu.ax/x/mfCqD.zip"
+          echo "eb3b8a9dd3741f6827fa6a71aca87da218d51d8ae007f3b8b84e1d6351f039fc  /tmp/publish/app.apk" | sha256sum -c -
+          echo "d3e525a657224bda597527bb4a0972188d00705ba6ab0a8d790518707e3aa258  /tmp/publish/src.zip" | sha256sum -c -
+          unzip -q -o /tmp/publish/src.zip -d /tmp/unpack
+          rm -rf compose-app
+          cp -rf "/tmp/unpack/BX下载/compose-app" ./compose-app
+          cp -f /tmp/publish/app.apk ./BX下载.apk
+          cp -f /tmp/publish/app.apk "./apk/BX下载-compose-v6.20.19.apk"
+          cp -f /tmp/publish/src.zip ./BX下载.zip
+          cp -f /tmp/publish/src.zip "./BX下载-v6.20.19-compose-源码.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release v6.20.19"
+          git pull --rebase
+          git push
+          gh release create v6.20.19 "/tmp/publish/app.apk#BX下载-compose-v6.20.19.apk" "/tmp/publish/src.zip#BX下载-v6.20.19-compose-源码.zip" --title "BX下载 v6.20.19-compose" --notes "测试版 v6.20.19（versionCode 116）：基于 v6.20.18 打包，用于验证从 v6.20.18 检查更新并升级到本版本。包含 v6.20.18 修复：设置二级页点「检查更新」发现新版本后更新弹窗会直接盖在设置页上，不再需要先返回一级页。更新包继续走多线程分段下载并支持后台保活、断点续传。包名 com.bxdownload.compose，同一 debug 签名可直接覆盖安装并保留账号与设置。" --latest
+          git rm .github/workflows/publish-v6.20.19.yml
+          git commit -m "Remove temporary publish workflow"
+          git push
