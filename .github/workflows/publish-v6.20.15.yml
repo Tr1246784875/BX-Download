@@ -1,0 +1,43 @@
+name: Publish v6.20.15
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-v6.20.15.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch assets and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/publish /tmp/unpack apk
+          curl -fL --retry 3 -o /tmp/publish/app.apk "https://aka.doubaocdn.com/s/vEWIEMEVwx"
+          curl -fL --retry 3 -o /tmp/publish/src.zip "https://aka.doubaocdn.com/s/wSHHOhekBA"
+          unzip -q -o /tmp/publish/src.zip -d /tmp/unpack
+          rm -rf compose-app
+          cp -rf "/tmp/unpack/BX下载/compose-app" ./compose-app
+          cp -f /tmp/publish/app.apk ./BX下载.apk
+          cp -f /tmp/publish/app.apk "./apk/BX下载-compose-v6.20.15.apk"
+          cp -f /tmp/publish/src.zip ./BX下载.zip
+          cp -f /tmp/publish/src.zip "./BX下载-v6.20.15-compose-源码.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release v6.20.15"
+          git pull --rebase
+          git push
+          gh release create v6.20.15 "/tmp/publish/app.apk#BX下载-compose-v6.20.15.apk" "/tmp/publish/src.zip#BX下载-v6.20.15-compose-源码.zip" --title "BX下载 v6.20.15-compose" --notes "新增 GitHub Releases 自动检查更新（冷启动后台检测，网络失败静默）与设置页「更新」卡片手动检查更新；支持查看更新说明、带进度下载 APK（可取消）并调起系统安装器覆盖安装，检查结果会提示已是最新或失败。液态玻璃按钮描边调细至 0.65dp。versionCode 112，包名 com.bxdownload.compose，同一 debug 签名可直接覆盖安装并保留账号与设置。" --latest
+          git rm .github/workflows/publish-v6.20.15.yml
+          git commit -m "Remove temporary publish workflow"
+          git push
