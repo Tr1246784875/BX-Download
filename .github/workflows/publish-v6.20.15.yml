@@ -22,8 +22,10 @@ jobs:
         run: |
           set -e
           mkdir -p /tmp/publish /tmp/unpack apk
-          curl -fL --retry 3 -o /tmp/publish/app.apk "https://aka.doubaocdn.com/s/vEWIEMEVwx"
-          curl -fL --retry 3 -o /tmp/publish/src.zip "https://aka.doubaocdn.com/s/wSHHOhekBA"
+          curl -fL --connect-timeout 20 --max-time 240 -A "Mozilla/5.0" -e "https://qu.ax/uiV1J" --retry 2 --retry-all-errors -o /tmp/publish/app.apk "https://qu.ax/x/uiV1J.zip"
+          curl -fL --connect-timeout 20 --max-time 120 -A "Mozilla/5.0" -e "https://qu.ax/CC2YU" --retry 2 --retry-all-errors -o /tmp/publish/src.zip "https://qu.ax/x/CC2YU.zip"
+          echo "2fee99856f450eb03738e47802426f194da89e27594ddca967fc044c3ada0bc6  /tmp/publish/app.apk" | sha256sum -c -
+          echo "248994f6718d79797d332520ee5436a560e81546752788d6d685155404051773  /tmp/publish/src.zip" | sha256sum -c -
           unzip -q -o /tmp/publish/src.zip -d /tmp/unpack
           rm -rf compose-app
           cp -rf "/tmp/unpack/BX下载/compose-app" ./compose-app
