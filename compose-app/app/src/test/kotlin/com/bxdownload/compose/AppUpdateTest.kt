@@ -1,15 +1,26 @@
 package com.bxdownload.compose
 
+import com.bxdownload.DownloadPaths
+import com.bxdownload.DownloadPrefs
+import com.bxdownload.TaskManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.file.Files
 
 /** GitHub Releases 自动更新：版本号解析、新旧比较、Release JSON 解析与静默失败。 */
 @RunWith(RobolectricTestRunner::class)
@@ -163,5 +174,91 @@ class AppUpdateTest {
         assertNotNull(info)
         assertEquals("6.20.12", info!!.versionName)
         assertEquals("GitHub 自动更新\n优化体验", info.notes)
+    }
+
+    @Test
+    fun updateFileNameAndApkValidationRejectIncompleteFiles() {
+        assertEquals("BX下载-update-6.21.0.apk", updateApkFileName("6.21.0"))
+        assertEquals("BX下载-update-latest.apk", updateApkFileName("v-rc"))
+        val dir = Files.createTempDirectory("bx-update-validate").toFile()
+        try {
+            val valid = File(dir, "ok.apk").apply {
+                writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00))
+            }
+            val truncated = File(dir, "truncated.apk").apply { writeBytes(byteArrayOf(0x50, 0x4B)) }
+            val bad = File(dir, "bad.apk").apply { writeText("not an apk") }
+            assertTrue(isValidUpdateApk(valid))
+            assertFalse(isValidUpdateApk(truncated))
+            assertFalse(isValidUpdateApk(bad))
+            assertFalse(isValidUpdateApk(File(dir, "missing.apk")))
+            assertFalse(isValidUpdateApk(null))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cleanupOldUpdateFilesKeepsResumePairAndDeletesStalePackages() {
+        val dir = Files.createTempDirectory("bx-update-clean").toFile()
+        try {
+            val target = File(dir, "BX下载-update-6.21.0.apk").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val ckpt = File(dir, "BX下载-update-6.21.0.apk.xldl").apply { writeText("ckpt") }
+            val ckptTmp = File(dir, "BX下载-update-6.21.0.apk.xldl.tmp").apply { writeText("tmp") }
+            val old = File(dir, "BX下载-update-6.20.9.apk").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+            val oldCkpt = File(dir, "BX下载-update-6.20.9.apk.xldl").apply { writeText("old") }
+
+            cleanupOldUpdateFiles(dir, target)
+            assertTrue(target.exists())
+            assertTrue(ckpt.exists())
+            assertTrue(ckptTmp.exists())
+            assertFalse(old.exists())
+            assertFalse(oldCkpt.exists())
+
+            // 没有断点时说明不是可续传任务：同名旧安装包也要清掉，避免文件名变成 (1).apk
+            ckpt.delete()
+            cleanupOldUpdateFiles(dir, target)
+            assertFalse(target.exists())
+            assertFalse(ckptTmp.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun updateDownloadEnqueuesMultiThreadBackgroundTask() {
+        val ctx = RuntimeEnvironment.getApplication()
+        DownloadPrefs.setMode(ctx, 6) // 手动指定 32 个连接
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            TaskManager.get(ctx).cancelUpdateTask()
+            TaskManager.get(ctx).getUpdateTask()?.let { TaskManager.get(ctx).forgetUpdateTask(it) }
+            val controller = UpdateController(ctx, scope, "6.20.15-compose")
+            val info = UpdateInfo(
+                tagName = "v6.21.0",
+                versionName = "6.21.0",
+                notes = "",
+                apkUrl = "https://127.0.0.1:9/app.apk",
+                apkSize = 12_000_000L,
+                releaseUrl = "https://github.com/Tr1246784875/BX-Download/releases/tag/v6.21.0",
+            )
+            controller.startDownloadFor(info)
+            val tm = TaskManager.get(ctx)
+            val task = tm.getUpdateTask()
+            assertNotNull(task)
+            val bgTask = task!!
+            assertEquals(32, bgTask.connections)
+            assertEquals("update", bgTask.source)
+            assertEquals("BX下载-update-6.21.0.apk", bgTask.filename)
+            assertEquals(DownloadPaths.dir(ctx), bgTask.saveDir)
+            assertTrue(controller.state is UpdateUiState.Downloading)
+            controller.cancelDownload()
+            assertTrue(controller.state is UpdateUiState.Idle)
+        } finally {
+            scope.cancel()
+            val tm = TaskManager.get(ctx)
+            tm.cancelUpdateTask()
+            tm.getUpdateTask()?.let { tm.forgetUpdateTask(it) }
+            DownloadPrefs.setMode(ctx, 0)
+        }
     }
 }

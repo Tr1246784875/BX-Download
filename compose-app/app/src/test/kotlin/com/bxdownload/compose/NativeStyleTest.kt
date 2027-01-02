@@ -66,7 +66,7 @@ class NativeStyleTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             val controller = remember {
-                UpdateController(rule.activity.applicationContext, scope, "6.20.15-compose")
+                UpdateController(rule.activity.applicationContext, scope, "6.20.16-compose")
             }
             BxTheme {
                 SettingsScreen(onBack = {}, supported = true, updateController = controller)

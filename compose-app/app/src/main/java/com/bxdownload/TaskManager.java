@@ -25,6 +25,9 @@ public final class TaskManager {
     private final Handler main = new Handler(Looper.getMainLooper());
     public final ArrayList<DownloadTask> tasks = new ArrayList<>();
     private final ConcurrentHashMap<DownloadTask, String> lastSeenState = new ConcurrentHashMap<>();
+    /** 应用更新包下载任务：同样走多线程 DownloadTask + 前台服务，但不进入普通列表 / 历史 / 公共下载目录。 */
+    private volatile DownloadTask updateTask;
+    private volatile String lastUpdateState;
     private volatile boolean pumping = false;
     private volatile boolean serviceStarted = false;
 
@@ -59,6 +62,48 @@ public final class TaskManager {
         startServiceIfNeeded();
         startPump();
         return t;
+    }
+
+    /** 应用更新包：复用多线程 + 断点续传引擎，并由 DownloadService 保活，退到后台也会继续下。 */
+    public DownloadTask addUpdate(String url, int connections, String preferredName) {
+        DownloadTask old = updateTask;
+        if (old != null && old.isActive()) {
+            old.cancel();
+        }
+        DownloadTask t = new DownloadTask(url, DownloadPaths.dir(app), connections);
+        t.setPreferredName(preferredName);
+        if (preferredName != null && !preferredName.trim().isEmpty()) {
+            t.filename = preferredName.trim();
+        }
+        t.source = "update";
+        updateTask = t;
+        lastUpdateState = null;
+        t.start();
+        startServiceIfNeeded();
+        startPump();
+        return t;
+    }
+
+    public DownloadTask getUpdateTask() {
+        return updateTask;
+    }
+
+    /** 取消正在进行的更新下载并删除未完成的文件。 */
+    public void cancelUpdateTask() {
+        DownloadTask t = updateTask;
+        if (t != null && !DownloadTask.DONE.equals(t.state) && !DownloadTask.CANCELED.equals(t.state)) {
+            t.cancel();
+        }
+        maybeStopService();
+    }
+
+    /** 弹窗关闭后不再跟踪已结束的更新任务（安装包文件保留，下次下载前再清理）。 */
+    public void forgetUpdateTask(DownloadTask t) {
+        if (updateTask == t) {
+            updateTask = null;
+            lastUpdateState = null;
+        }
+        maybeStopService();
     }
 
     /** 把任务从列表里拿掉；如果还在下/暂停着，会先取消并删掉未完成的文件。 */
@@ -105,6 +150,8 @@ public final class TaskManager {
     }
 
     public boolean hasWork() {
+        DownloadTask update = updateTask;
+        if (update != null && update.isActive()) return true;
         synchronized (tasks) {
             for (DownloadTask t : tasks) {
                 if (t.isActive() || t.exporting) return true;
@@ -183,6 +230,19 @@ public final class TaskManager {
             // 出错 → 发通知（每次进入“出错”状态只提醒一次）
             if (DownloadTask.ERROR.equals(t.state) && !DownloadTask.ERROR.equals(prev)) {
                 Notifier.notifyFailed(app, t);
+            }
+        }
+        // 更新任务独立跟踪：不写入下载历史，也不导出到系统「下载」文件夹；完成/失败发通知。
+        DownloadTask update = updateTask;
+        if (update != null) {
+            String prevUpdate = lastUpdateState;
+            if (prevUpdate == null || !prevUpdate.equals(update.state)) {
+                lastUpdateState = update.state;
+                if (DownloadTask.DONE.equals(update.state)) {
+                    Notifier.notifyUpdateReady(app, update);
+                } else if (DownloadTask.ERROR.equals(update.state)) {
+                    Notifier.notifyUpdateFailed(app, update);
+                }
             }
         }
         maybeStopService();

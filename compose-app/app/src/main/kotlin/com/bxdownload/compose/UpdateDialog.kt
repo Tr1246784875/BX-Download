@@ -55,7 +55,7 @@ internal fun BxUpdateDialog(controller: UpdateController) {
                 append(formatUpdateSize(info.apkSize))
             }
         }
-        is UpdateUiState.Downloading -> "v${info.versionName}"
+        is UpdateUiState.Downloading -> "v${info.versionName} · 多线程下载，可切到后台继续"
         is UpdateUiState.Ready -> "v${info.versionName} 已下载完成，安装会覆盖旧版本，账号与设置都会保留。"
         is UpdateUiState.Failed -> state.message
         UpdateUiState.Idle -> null

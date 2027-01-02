@@ -61,6 +61,29 @@ public final class Notifier {
         post(ctx, SEQ.getAndIncrement(), b);
     }
 
+    public static void notifyUpdateReady(Context ctx, DownloadTask t) {
+        Notification.Builder b = new Notification.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_download)
+                .setContentTitle("BX下载更新包已下载完成")
+                .setContentText("点这里返回软件并安装更新")
+                .setAutoCancel(true)
+                .setContentIntent(openApp(ctx));
+        if (Build.VERSION.SDK_INT >= 26) b.setTimeoutAfter(24L * 3600 * 1000);
+        post(ctx, SEQ.getAndIncrement(), b);
+    }
+
+    public static void notifyUpdateFailed(Context ctx, DownloadTask t) {
+        String err = t.error == null || t.error.isEmpty() ? "未知错误" : t.error;
+        Notification.Builder b = new Notification.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_download)
+                .setContentTitle("BX下载更新下载失败")
+                .setContentText(err)
+                .setStyle(new Notification.BigTextStyle().bigText(err))
+                .setAutoCancel(true)
+                .setContentIntent(openApp(ctx));
+        post(ctx, SEQ.getAndIncrement(), b);
+    }
+
     public static void notifyFailed(Context ctx, DownloadTask t) {
         String name = t.filename == null || t.filename.isEmpty() ? "下载任务" : t.filename;
         String err = t.error == null || t.error.isEmpty() ? "未知错误" : t.error;

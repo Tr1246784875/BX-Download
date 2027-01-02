@@ -67,29 +67,52 @@ public class DownloadService extends Service {
 
     private Notification buildNotification() {
         TaskManager tm = TaskManager.get(this);
-        DownloadTask cur = tm.firstActive();
+        DownloadTask update = tm.getUpdateTask();
+        boolean showingUpdate = update != null && update.isActive();
+        DownloadTask cur = showingUpdate ? update : tm.firstActive();
         String title, text;
         boolean indeterminate = false;
         int permille = -1;
 
         if (cur != null) {
-            title = cur.filename == null || cur.filename.isEmpty() ? "正在解析链接…" : cur.filename;
-            double speed = cur.speed;
-            if (cur.total > 0) {
-                long done = cur.bytesDone();
-                permille = (int) Math.min(1000, done * 1000 / cur.total);
-                String eta = "";
-                if (speed > 0 && cur.total > done) eta = " · 剩余 " + Util.humanTime((cur.total - done) / speed);
-                text = String.format(Locale.US, "%d%% · %s/s%s", (int) (done * 100 / cur.total), Util.humanSize((long) speed), eta);
-            } else if (DownloadTask.DOWNLOADING.equals(cur.state)) {
-                indeterminate = true;
-                text = "已下载 " + Util.humanSize(cur.bytesDone()) + " · " + Util.humanSize((long) speed) + "/s";
+            if (showingUpdate) {
+                title = "正在下载更新包";
+                if (cur.total > 0) {
+                    long done = cur.bytesDone();
+                    permille = (int) Math.min(1000, done * 1000 / cur.total);
+                    String eta = "";
+                    if (cur.speed > 0 && cur.total > done) eta = " · 剩余 " + Util.humanTime((cur.total - done) / cur.speed);
+                    text = String.format(Locale.US, "%d%% · %s/s%s", (int) (done * 100 / cur.total), Util.humanSize((long) cur.speed), eta);
+                } else if (DownloadTask.DOWNLOADING.equals(cur.state)) {
+                    indeterminate = true;
+                    text = "已下载 " + Util.humanSize(cur.bytesDone()) + " · " + Util.humanSize((long) cur.speed) + "/s";
+                } else {
+                    indeterminate = true;
+                    text = "正在连接更新服务器…";
+                }
+                int activeNormal = tm.activeCount();
+                if (activeNormal > 0) {
+                    text = "另有 " + activeNormal + " 个下载任务 · " + text;
+                }
             } else {
-                text = "正在解析链接…";
-            }
-            int active = tm.activeCount();
-            if (active > 1) {
-                text = "共 " + active + " 个任务 · 总速度 " + Util.fmtSpeed(tm.totalSpeed()) + " · " + text;
+                title = cur.filename == null || cur.filename.isEmpty() ? "正在解析链接…" : cur.filename;
+                double speed = cur.speed;
+                if (cur.total > 0) {
+                    long done = cur.bytesDone();
+                    permille = (int) Math.min(1000, done * 1000 / cur.total);
+                    String eta = "";
+                    if (speed > 0 && cur.total > done) eta = " · 剩余 " + Util.humanTime((cur.total - done) / speed);
+                    text = String.format(Locale.US, "%d%% · %s/s%s", (int) (done * 100 / cur.total), Util.humanSize((long) speed), eta);
+                } else if (DownloadTask.DOWNLOADING.equals(cur.state)) {
+                    indeterminate = true;
+                    text = "已下载 " + Util.humanSize(cur.bytesDone()) + " · " + Util.humanSize((long) speed) + "/s";
+                } else {
+                    text = "正在解析链接…";
+                }
+                int active = tm.activeCount();
+                if (active > 1) {
+                    text = "共 " + active + " 个任务 · 总速度 " + Util.fmtSpeed(tm.totalSpeed()) + " · " + text;
+                }
             }
         } else {
             title = "正在保存到系统「下载」/BX下载 文件夹…";
