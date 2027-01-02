@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,19 @@ fun LinkScreen(
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    var wasImeVisible by remember { mutableStateOf(false) }
+    // 用户手动收起输入法（返回键 / 系统收起键盘）后主动清除输入框焦点，后续结果卡片展开或页面重排时不会再自动弹回键盘。
+    LaunchedEffect(imeVisible) {
+        if (wasImeVisible && !imeVisible) {
+            try {
+                focusManager.clearFocus()
+            } catch (_: Throwable) {
+            }
+        }
+        wasImeVisible = imeVisible
+    }
 
     val scope = rememberCoroutineScope()
     var tip by remember { mutableStateOf<Pair<String, String>?>(null) }

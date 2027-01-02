@@ -184,15 +184,22 @@ fun GlassButton(
     // 官方 Kyant0/AndroidLiquidGlass：真正的 backdrop 折射、模糊、vibrancy 与高光。
     // 底图沿用已确认的细描边 / 低填充参数，不再退化为「透明无填充」的文字按钮。
     val animationScope = rememberCoroutineScope()
-    // 禁用按钮不创建无用的按压动画和 RuntimeShader。
-    val interactiveHighlight = if (enabled) remember(animationScope) { InteractiveHighlight(animationScope) } else null
+    // 禁用态按钮也保留按压形变动效（高光收弱，且绘制被裁剪在按钮形状内），与可用按钮保持同一套玻璃回弹手感。
+    val interactiveHighlight = remember(animationScope, enabled) {
+        InteractiveHighlight(animationScope, spotlightAlpha = if (enabled) 1f else 0.45f)
+    }
     val glassColor = remember(tint) { desaturate(tint, 0.55f) }
     val ambientBackdrop = remember(glassColor, baseColor) {
         AmbientGlassBackdrop(base = baseColor, glass = glassColor)
     }
     val realBackdrop = backdrop
+    val refractionStrength = UiSettings.glassButtonRefraction.coerceIn(0f, 1f)
+    val blurStrength = UiSettings.glassButtonBlur.coerceIn(0f, 1f)
+    val strokeStrength = UiSettings.glassButtonStroke.coerceIn(0f, 1f)
     Box(
         modifier = modifier
+            // 最外层先按圆角裁剪：drawBackdrop 的折射高光、按压高光和形变都收在按钮表面内，不会溢出成方形浮层。
+            .clip(shape)
             // 不再给禁用态单独套一层 alpha 0.4 的 graphicsLayer：
             // 禁用按钮和普通玻璃按钮处在同一绘制层，玻璃亮度一致，不会因为额外图层显得发暗或被压住。
             .drawBackdrop(
@@ -200,8 +207,10 @@ fun GlassButton(
                 shape = { shape },
                 effects = {
                     vibrancy()
-                    blur(2.dp.toPx())
-                    lens(12.dp.toPx(), 24.dp.toPx())
+                    if (blurStrength > 0.001f) blur(8.dp.toPx() * blurStrength)
+                    if (refractionStrength > 0.001f) {
+                        lens(24.dp.toPx() * refractionStrength, 48.dp.toPx() * refractionStrength)
+                    }
                 },
                 highlight = { Highlight.Default.copy(alpha = 0.55f) },
                 shadow = null,
@@ -238,10 +247,18 @@ fun GlassButton(
                     }
                 },
             )
-            .border(
-                width = 0.65.dp,
-                color = BxColors.text2.copy(alpha = if (BxColors.bg.luminance() < 0.5f) 0.30f else 0.25f),
-                shape = shape,
+            .then(
+                if (strokeStrength > 0.001f) {
+                    Modifier.border(
+                        width = 0.65.dp * strokeStrength,
+                        color = BxColors.text2.copy(
+                            alpha = (if (BxColors.bg.luminance() < 0.5f) 0.30f else 0.25f) * strokeStrength,
+                        ),
+                        shape = shape,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .clickable(
                 interactionSource = null,
@@ -250,14 +267,8 @@ fun GlassButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            // 只有可用状态才挂官方按压高光 / 拖拽形变；禁用时不再冒出白色光斑盖住按钮。
-            .then(
-                if (interactiveHighlight != null) {
-                    interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
-                } else {
-                    Modifier
-                },
-            )
+            // 按压高光 / 拖拽形变：禁用态也保留形变动效；高光由最外层 clip(shape) 收在按钮圆角内。
+            .then(interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier))
             .padding(horizontal = contentPaddingH, vertical = contentPaddingV),
         contentAlignment = contentAlignment,
         content = content,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +52,7 @@ internal fun BxUpdateDialog(controller: UpdateController) {
     if (state is UpdateUiState.Idle) return
     val info = state.infoOrNull ?: return
     var closeSignal by remember { mutableIntStateOf(0) }
+    var cancelOnDismiss by remember { mutableStateOf(false) }
 
     val title = when (state) {
         is UpdateUiState.Available -> "发现新版本 v${info.versionName}"
@@ -79,7 +81,8 @@ internal fun BxUpdateDialog(controller: UpdateController) {
         message = message,
         dismissSignal = closeSignal,
         onDismiss = {
-            if (state is UpdateUiState.Downloading) controller.cancelDownload() else controller.dismiss()
+            if (cancelOnDismiss && state is UpdateUiState.Downloading) controller.cancelDownload() else controller.dismiss()
+            cancelOnDismiss = false
         },
     ) {
         Column(modifier = Modifier.fillMaxWidth().animateContentSize()) {
@@ -155,7 +158,10 @@ internal fun BxUpdateDialog(controller: UpdateController) {
                                 size = 13,
                                 modifier = Modifier.weight(1f),
                             )
-                            BxGhostButton(text = "取消", onClick = { closeSignal++ })
+                            BxGhostButton(text = "取消", onClick = {
+                                cancelOnDismiss = true
+                                closeSignal++
+                            })
                         }
                     }
                 }

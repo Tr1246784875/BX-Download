@@ -448,9 +448,26 @@ internal class UpdateController(
         )
     }
 
+    /**
+     * 把弹窗隐藏/Activity 重建期间仍在后台的更新任务接回界面：
+     * 下载中 → 继续显示进度（后台任务和通知保持不动）；已下载完成 → 直接显示「立即安装」。
+     */
+    fun syncBackgroundTask() {
+        if (state !is UpdateUiState.Idle || isChecking) return
+        val existing = TaskManager.get(context).getUpdateTask() ?: return
+        if (existing.isActive() ||
+            DownloadTask.DONE.equals(existing.state) && isValidUpdateApk(existing.path)
+        ) {
+            reattachUpdateTask()
+        }
+    }
+
     /** 检查更新；手动检查通过 onManualResult 返回「已是最新 / 检查失败」，有新版本时统一由弹窗提示。 */
     fun checkForUpdate(onManualResult: ((UpdateCheckOutcome) -> Unit)? = null) {
         if (isChecking || state !is UpdateUiState.Idle) return
+        // 弹窗被关闭后后台任务还在跑：再次手动检查时直接把更新进度/安装弹窗接回来，避免重新显示“发现新版本”。
+        syncBackgroundTask()
+        if (state !is UpdateUiState.Idle) return
         isChecking = true
         scope.launch {
             try {
@@ -557,9 +574,16 @@ internal class UpdateController(
         state = UpdateUiState.Idle
     }
 
+    /**
+     * 关闭弹窗：下载中只隐藏弹窗，不取消更新任务，让 TaskManager + DownloadService 的前台通知继续显示后台进度；
+     * 只有显式点「取消」才走 [cancelDownload]。已下载完成 / 失败后关闭时再忘掉任务。
+     */
     fun dismiss() {
+        observeJob?.cancel()
+        observeJob = null
         if (state is UpdateUiState.Downloading) {
-            cancelDownload()
+            // 保留 activeTask 与 TaskManager.updateTask，后台通知和断点续传继续工作。
+            state = UpdateUiState.Idle
         } else {
             val task = activeTask
             activeTask = null

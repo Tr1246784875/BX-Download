@@ -105,6 +105,19 @@ class DeviceCapabilityTest {
         rule.onNodeWithText("液态玻璃按钮").assertDoesNotExist()
     }
 
+    /** 展开「液态玻璃」卡片后提供折射度 / 模糊 / 描边三个可调滑条。 */
+    @Test
+    fun expandedLiquidGlassCardShowsButtonTuningSliders() {
+        showSettings(supported = true)
+        toggleLiquidGlassCard()
+        scrollToText("折射度")
+        rule.onNodeWithTag("glass_refraction_slider").assertExists()
+        scrollToText("模糊")
+        rule.onNodeWithTag("glass_blur_slider").assertExists()
+        scrollToText("描边")
+        rule.onNodeWithTag("glass_stroke_slider").assertExists()
+    }
+
     /** 不支持的机型：展开后两个子选项与渐进模糊副标题标注不支持，开关置灰且点击无效、不改设置。 */
     @Test
     fun unsupportedDeviceGraysOutSwitches() {

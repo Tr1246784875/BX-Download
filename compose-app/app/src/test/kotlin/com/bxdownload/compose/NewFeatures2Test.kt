@@ -33,6 +33,9 @@ class NewFeatures2Test {
         UiSettings.setNativeStyle(ctx, false)
         UiSettings.setThemeMode(ctx, THEME_MODE_DARK)
         UiSettings.setNativeAccent(ctx, 0)
+        UiSettings.setGlassButtonRefraction(ctx, UiSettings.DEFAULT_GLASS_BUTTON_REFRACTION)
+        UiSettings.setGlassButtonBlur(ctx, UiSettings.DEFAULT_GLASS_BUTTON_BLUR)
+        UiSettings.setGlassButtonStroke(ctx, UiSettings.DEFAULT_GLASS_BUTTON_STROKE)
     }
 
     /** 冷启动弹窗标注了「更新渠道：QQ频道」并附频道名与频道号。 */
@@ -97,6 +100,35 @@ class NewFeatures2Test {
         assert(UiSettings.liquidGlassNav)
         assert(UiSettings.liquidGlassButton)
         assert(UiSettings.edgeBlur)
+    }
+
+    /** 设置里液态按钮折射度 / 模糊 / 描边滑条参数可持久化，默认值保持旧版观感并略减描边。 */
+    @Test
+    fun glassButtonTuningSlidersPersist() {
+        val ctx = rule.activity.applicationContext
+        UiSettings.resetLoadedForTest()
+        UiSettings.ensureLoaded(ctx)
+        assert(UiSettings.glassButtonRefraction == UiSettings.DEFAULT_GLASS_BUTTON_REFRACTION)
+        assert(UiSettings.glassButtonBlur == UiSettings.DEFAULT_GLASS_BUTTON_BLUR)
+        assert(UiSettings.glassButtonStroke == UiSettings.DEFAULT_GLASS_BUTTON_STROKE)
+        assert(UiSettings.DEFAULT_GLASS_BUTTON_STROKE < 1f) { "默认描边应比旧版再弱一点" }
+
+        UiSettings.setGlassButtonRefraction(ctx, 0.8f)
+        UiSettings.setGlassButtonBlur(ctx, 0.6f)
+        UiSettings.setGlassButtonStroke(ctx, 0.4f)
+        assert(UiSettings.glassButtonRefraction == 0.8f)
+        assert(UiSettings.glassButtonBlur == 0.6f)
+        assert(UiSettings.glassButtonStroke == 0.4f)
+        val p = ctx.getSharedPreferences("bx_ui", android.content.Context.MODE_PRIVATE)
+        assert(p.getFloat("glass_button_refraction", -1f) == 0.8f) { "折射度没写进 SharedPreferences" }
+        assert(p.getFloat("glass_button_blur", -1f) == 0.6f) { "模糊没写进 SharedPreferences" }
+        assert(p.getFloat("glass_button_stroke", -1f) == 0.4f) { "描边没写进 SharedPreferences" }
+
+        UiSettings.resetLoadedForTest()
+        UiSettings.ensureLoaded(ctx)
+        assert(UiSettings.glassButtonRefraction == 0.8f)
+        assert(UiSettings.glassButtonBlur == 0.6f)
+        assert(UiSettings.glassButtonStroke == 0.4f)
     }
 
     /** 旧版单一「液态玻璃」开关迁移：旧键为关时两个新子开关沿用关闭；没写过时默认开启。 */

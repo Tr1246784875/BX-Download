@@ -49,6 +49,14 @@ object UiSettings {
     private const val KEY_NATIVE_STYLE = "native_style"
     private const val KEY_THEME_MODE = "theme_mode"
     private const val KEY_NATIVE_ACCENT = "native_accent"
+    private const val KEY_GLASS_BUTTON_REFRACTION = "glass_button_refraction"
+    private const val KEY_GLASS_BUTTON_BLUR = "glass_button_blur"
+    private const val KEY_GLASS_BUTTON_STROKE = "glass_button_stroke"
+
+    /** 液态玻璃按钮可调参数默认值：折射 50%（12dp/24dp）、模糊 25%（2dp）、描边 85%（比旧版细弱一点）。 */
+    const val DEFAULT_GLASS_BUTTON_REFRACTION = 0.50f
+    const val DEFAULT_GLASS_BUTTON_BLUR = 0.25f
+    const val DEFAULT_GLASS_BUTTON_STROKE = 0.85f
 
     var liquidGlassNav by mutableStateOf(true)
         private set
@@ -57,6 +65,18 @@ object UiSettings {
     var edgeBlur by mutableStateOf(true)
         private set
     var nativeStyle by mutableStateOf(false)
+        private set
+
+    /** 液态玻璃按钮折射度（0..1，默认 0.50 对应 12dp / 24dp 透镜）。 */
+    var glassButtonRefraction by mutableStateOf(DEFAULT_GLASS_BUTTON_REFRACTION)
+        private set
+
+    /** 液态玻璃按钮模糊（0..1，默认 0.25 对应 2dp 模糊，最大 8dp）。 */
+    var glassButtonBlur by mutableStateOf(DEFAULT_GLASS_BUTTON_BLUR)
+        private set
+
+    /** 液态玻璃按钮描边强度（0..1，1.0 为旧版 0.65dp / 0.30 alpha，默认 0.85 略减）。 */
+    var glassButtonStroke by mutableStateOf(DEFAULT_GLASS_BUTTON_STROKE)
         private set
 
     /** 深浅色模式：THEME_MODE_SYSTEM / THEME_MODE_LIGHT / THEME_MODE_DARK */
@@ -79,6 +99,9 @@ object UiSettings {
         nativeStyle = p.getBoolean(KEY_NATIVE_STYLE, false)
         themeMode = p.getInt(KEY_THEME_MODE, THEME_MODE_DARK).coerceIn(0, 2)
         nativeAccent = p.getInt(KEY_NATIVE_ACCENT, 0).coerceIn(0, NativeAccentSeeds.size - 1)
+        glassButtonRefraction = p.getFloat(KEY_GLASS_BUTTON_REFRACTION, DEFAULT_GLASS_BUTTON_REFRACTION).coerceIn(0f, 1f)
+        glassButtonBlur = p.getFloat(KEY_GLASS_BUTTON_BLUR, DEFAULT_GLASS_BUTTON_BLUR).coerceIn(0f, 1f)
+        glassButtonStroke = p.getFloat(KEY_GLASS_BUTTON_STROKE, DEFAULT_GLASS_BUTTON_STROKE).coerceIn(0f, 1f)
         loaded = true
     }
 
@@ -127,6 +150,27 @@ object UiSettings {
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             .edit().putInt(KEY_NATIVE_ACCENT, nativeAccent).apply()
         BxNativePalette.refresh(ctx)
+    }
+
+    fun setGlassButtonRefraction(ctx: Context, value: Float) {
+        ensureLoaded(ctx)
+        glassButtonRefraction = value.coerceIn(0f, 1f)
+        ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit().putFloat(KEY_GLASS_BUTTON_REFRACTION, glassButtonRefraction).apply()
+    }
+
+    fun setGlassButtonBlur(ctx: Context, value: Float) {
+        ensureLoaded(ctx)
+        glassButtonBlur = value.coerceIn(0f, 1f)
+        ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit().putFloat(KEY_GLASS_BUTTON_BLUR, glassButtonBlur).apply()
+    }
+
+    fun setGlassButtonStroke(ctx: Context, value: Float) {
+        ensureLoaded(ctx)
+        glassButtonStroke = value.coerceIn(0f, 1f)
+        ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit().putFloat(KEY_GLASS_BUTTON_STROKE, glassButtonStroke).apply()
     }
 
     /** 仅测试用：清掉已加载标记，让下一次 ensureLoaded 重新从 SharedPreferences 读取。 */

@@ -3,6 +3,7 @@ package com.bxdownload.compose
 import com.bxdownload.DownloadPaths
 import com.bxdownload.DownloadPrefs
 import com.bxdownload.TaskManager
+import com.bxdownload.engine.DownloadTask
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -221,6 +222,47 @@ class AppUpdateTest {
             assertFalse(ckptTmp.exists())
         } finally {
             dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun closingUpdateDialogKeepsBackgroundDownloadTaskAlive() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val tm = TaskManager.get(ctx)
+            tm.cancelUpdateTask()
+            tm.getUpdateTask()?.let { tm.forgetUpdateTask(it) }
+            val controller = UpdateController(ctx, scope, "6.20.20-compose")
+            val info = UpdateInfo(
+                tagName = "v6.20.21",
+                versionName = "6.20.21",
+                notes = "",
+                // 不可路由地址：连接会一直挂起，避免测试线程还没 dismiss 任务就已经失败结束。
+                apkUrl = "https://10.255.255.1:4443/app.apk",
+                apkSize = 12_000_000L,
+                releaseUrl = "https://github.com/Tr1246784875/BX-Download/releases/tag/v6.20.21",
+            )
+            controller.startDownloadFor(info)
+            val task = tm.getUpdateTask()
+            assertNotNull(task)
+            assertTrue(controller.state is UpdateUiState.Downloading)
+
+            // 直接关闭前台更新弹窗（返回键 / 点空白）：只隐藏弹窗，后台任务和通知不能停。
+            controller.dismiss()
+            assertTrue(controller.state is UpdateUiState.Idle)
+            assertTrue("关闭弹窗后后台更新任务应继续保留", tm.getUpdateTask() === task)
+            assertFalse("关闭弹窗不能取消后台更新下载", DownloadTask.CANCELED.equals(task!!.state))
+
+            // 只有显式点「取消」才会真正取消并忘掉更新任务。
+            controller.cancelDownload()
+            assertTrue(controller.state is UpdateUiState.Idle)
+            assertNull(tm.getUpdateTask())
+        } finally {
+            scope.cancel()
+            val tm = TaskManager.get(ctx)
+            tm.cancelUpdateTask()
+            tm.getUpdateTask()?.let { tm.forgetUpdateTask(it) }
         }
     }
 

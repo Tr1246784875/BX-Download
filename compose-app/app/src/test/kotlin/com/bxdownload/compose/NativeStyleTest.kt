@@ -69,7 +69,7 @@ class NativeStyleTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             val controller = remember {
-                UpdateController(rule.activity.applicationContext, scope, "6.20.19-compose")
+                UpdateController(rule.activity.applicationContext, scope, "6.20.20-compose")
             }
             BxTheme {
                 SettingsScreen(onBack = {}, supported = true, updateController = controller)
@@ -97,7 +97,7 @@ class NativeStyleTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             val controller = remember {
-                UpdateController(ctx, scope, "6.20.19-compose").apply {
+                UpdateController(ctx, scope, "6.20.20-compose").apply {
                     setStateForTest(UpdateUiState.Available(available))
                 }
             }
@@ -130,7 +130,7 @@ class NativeStyleTest {
         rule.setContent {
             val scope = rememberCoroutineScope()
             val controller = remember {
-                UpdateController(ctx, scope, "6.20.19-compose").apply {
+                UpdateController(ctx, scope, "6.20.20-compose").apply {
                     setStateForTest(UpdateUiState.Available(available))
                 }
             }

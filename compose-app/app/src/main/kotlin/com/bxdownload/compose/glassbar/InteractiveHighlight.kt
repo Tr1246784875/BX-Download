@@ -27,6 +27,8 @@ internal class InteractiveHighlight(
     private val animationScope: CoroutineScope,
     private val position: (size: Size, offset: Offset) -> Offset = { _, offset -> offset },
     private val radius: (size: Size) -> Float = { it.minDimension * 1.2f },
+    /** 高光强度倍率；禁用态按钮保留按压形变动效，但把白色高光收弱一些。 */
+    private val spotlightAlpha: Float = 1f,
 ) {
     private val pressProgressAnimationSpec = spring(0.5f, 300f, 0.001f)
     private val positionAnimationSpec = spring(0.5f, 300f, Offset.VisibilityThreshold)
@@ -43,12 +45,12 @@ internal class InteractiveHighlight(
 
     val modifier: Modifier = Modifier.drawWithContent {
         val progress = pressProgressAnimation.value
-        if (progress > 0f) {
-            drawRect(Color.White.copy(alpha = 0.06f * progress), blendMode = BlendMode.Plus)
+        if (progress > 0f && spotlightAlpha > 0f) {
+            drawRect(Color.White.copy(alpha = 0.06f * progress * spotlightAlpha), blendMode = BlendMode.Plus)
             val rawPosition = position(size, currentPosition.value)
             val center = Offset(rawPosition.x.coerceIn(0f, size.width), rawPosition.y.coerceIn(0f, size.height))
             val spotRadius = radius(size).coerceAtLeast(1f)
-            val spotColor = Color.White.copy(alpha = 0.12f * progress)
+            val spotColor = Color.White.copy(alpha = 0.12f * progress * spotlightAlpha)
             if (spotShader != null) {
                 spotShader.setColorUniform("color", spotColor)
                 spotShader.setFloatUniform("radius", spotRadius)

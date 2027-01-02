@@ -314,6 +314,10 @@ private fun BxApp() {
 
     // 生命周期：回到前台时检查剪贴板 / 刷新关于页
     var resumeTick by remember { mutableIntStateOf(0) }
+    // 从后台通知/桌面回到软件时，把仍在后台下载或已下完的更新任务接回弹窗（进度 / 立即安装）。
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 0) updateController.syncBackgroundTask()
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->

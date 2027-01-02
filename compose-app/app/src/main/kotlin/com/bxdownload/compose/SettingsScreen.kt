@@ -28,6 +28,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -65,6 +67,7 @@ import com.bxdownload.compose.glassbar.GlassButton
 import io.github.suqi8.coui.kmp.blur.Backdrop
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.theme.LocalContentColor
+import kotlin.math.roundToInt
 
 /**
  * 设置二级页（关于页 → 设置），Clean Material 3 / 液态玻璃双风格：
@@ -738,9 +741,83 @@ internal fun LiquidGlassCard(supported: Boolean = isBlurEffectsSupported()) {
                         enabled = usable,
                         onCheckedChange = { UiSettings.setLiquidGlassButton(context, it) },
                     )
+                    CardDivider()
+                    val tuneEnabled = usable && UiSettings.liquidGlassButton
+                    GlassSliderRow(
+                        title = "折射度",
+                        value = UiSettings.glassButtonRefraction,
+                        enabled = tuneEnabled,
+                        testTag = "glass_refraction_slider",
+                        onChange = { UiSettings.setGlassButtonRefraction(context, it) },
+                    )
+                    GlassSliderRow(
+                        title = "模糊",
+                        value = UiSettings.glassButtonBlur,
+                        enabled = tuneEnabled,
+                        testTag = "glass_blur_slider",
+                        onChange = { UiSettings.setGlassButtonBlur(context, it) },
+                    )
+                    GlassSliderRow(
+                        title = "描边",
+                        value = UiSettings.glassButtonStroke,
+                        enabled = tuneEnabled,
+                        testTag = "glass_stroke_slider",
+                        onChange = { UiSettings.setGlassButtonStroke(context, it) },
+                    )
                 }
             }
         }
+    }
+}
+
+/** 液态玻璃按钮参数滑条：折射度 / 模糊 / 描边，0%～100% 实时作用到全局 GlassButton。 */
+@Composable
+private fun GlassSliderRow(
+    title: String,
+    value: Float,
+    enabled: Boolean,
+    testTag: String,
+    onChange: (Float) -> Unit,
+) {
+    val safeValue = value.coerceIn(0f, 1f)
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tx(
+                text = title,
+                color = if (enabled) BxColors.text else BxColors.hint,
+                size = 14,
+                bold = true,
+                modifier = Modifier.weight(1f),
+            )
+            Tx(
+                text = "${(safeValue * 100f).roundToInt()}%",
+                color = if (enabled) BxColors.text2 else BxColors.hint,
+                size = 12,
+            )
+        }
+        Slider(
+            value = safeValue,
+            onValueChange = { onChange(it.coerceIn(0f, 1f)) },
+            enabled = enabled,
+            valueRange = 0f..1f,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .testTag(testTag),
+            colors = SliderDefaults.colors(
+                thumbColor = BxColors.primary,
+                activeTrackColor = BxColors.primary,
+                inactiveTrackColor = BxColors.track,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+                disabledThumbColor = BxColors.hint,
+                disabledActiveTrackColor = BxColors.hint.copy(alpha = 0.45f),
+                disabledInactiveTrackColor = BxColors.track,
+            ),
+        )
     }
 }
 
