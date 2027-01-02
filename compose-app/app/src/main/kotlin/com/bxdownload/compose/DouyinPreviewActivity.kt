@@ -1,5 +1,9 @@
 package com.bxdownload.compose
 
+
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.bxdownload.compose.glassbar.GlassButton
 import android.annotation.SuppressLint
 import android.graphics.Color as AColor
 import android.os.Bundle
@@ -13,6 +17,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -26,6 +31,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
@@ -75,15 +84,17 @@ class DouyinPreviewActivity : ComponentActivity() {
             return
         }
         setContent {
-            DouyinPreviewScreen(
-                type = type,
-                title = title,
-                videoUrl = video,
-                coverUrl = cover,
-                images = images,
-                startIndex = startIndex,
-                onBack = { finish() },
-            )
+            BxTheme {
+                DouyinPreviewScreen(
+                    type = type,
+                    title = title,
+                    videoUrl = video,
+                    coverUrl = cover,
+                    images = images,
+                    startIndex = startIndex,
+                    onBack = { finish() },
+                )
+            }
         }
     }
 }
@@ -169,13 +180,33 @@ private fun DouyinPreviewScreen(
                 .height(48.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .pressClickable { onBack() },
-                contentAlignment = Alignment.Center,
+            GlassButton(
+                onClick = { onBack() },
+                tint = Color.White,
+                shape = RoundedCornerShape(999.dp),
+                contentPaddingH = 0.dp,
+                modifier = Modifier.size(40.dp),
             ) {
-                Tx(text = "‹", color = Color.White, size = 36, bold = true, maxLines = 1)
+                // 不再用字体字符「‹」：不同字体的字形边距 / 基线不同，会在圆形按钮里明显偏右偏下。
+                // 直接在 20dp 画布内画几何居中的圆角折线，箭头在 40dp 胶囊中水平垂直都居中。
+                Canvas(modifier = Modifier.size(20.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val chevron = Path().apply {
+                        moveTo(w * 0.64f, h * 0.16f)
+                        lineTo(w * 0.34f, h * 0.50f)
+                        lineTo(w * 0.64f, h * 0.84f)
+                    }
+                    drawPath(
+                        path = chevron,
+                        color = Color.White,
+                        style = Stroke(
+                            width = 2.2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                }
             }
             Tx(
                 text = titleText,

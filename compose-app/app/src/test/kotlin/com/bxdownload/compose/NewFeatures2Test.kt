@@ -27,8 +27,12 @@ class NewFeatures2Test {
     @After
     fun restoreSettings() {
         val ctx = rule.activity.applicationContext
-        UiSettings.setLiquidGlass(ctx, true)
+        UiSettings.setLiquidGlassNav(ctx, true)
+        UiSettings.setLiquidGlassButton(ctx, true)
         UiSettings.setEdgeBlur(ctx, true)
+        UiSettings.setNativeStyle(ctx, false)
+        UiSettings.setThemeMode(ctx, THEME_MODE_DARK)
+        UiSettings.setNativeAccent(ctx, 0)
     }
 
     /** 冷启动弹窗标注了「更新渠道：QQ频道」并附频道名与频道号。 */
@@ -37,28 +41,87 @@ class NewFeatures2Test {
         rule.setContent { StartupDisclaimerDialog(onDismiss = {}, onNeverShow = {}) }
         rule.waitForIdle()
         rule.onNodeWithText("更新渠道：QQ频道「Pinellia」").assertExists()
-        rule.onNodeWithText("频道号：pd83637046 · 点击进入频道").assertExists()
+        rule.onNodeWithText("频道号：pd83637046 · 点击进入频道").assertDoesNotExist()
     }
 
-    /** 关于页两个开关：默认开启；关掉后写入 SharedPreferences 并更新状态。 */
+    /** 关于页界面效果开关：默认开启；关掉后写入 SharedPreferences 并更新状态（液态玻璃导航栏 / 液态玻璃按钮独立保存）。 */
     @Test
     fun uiSettingsTogglesPersist() {
         val ctx = rule.activity.applicationContext
         UiSettings.ensureLoaded(ctx)
-        assert(UiSettings.liquidGlass) { "液态玻璃默认应为开启" }
+        assert(UiSettings.liquidGlassNav) { "液态玻璃导航栏默认应为开启" }
+        assert(UiSettings.liquidGlassButton) { "液态玻璃按钮默认应为开启" }
         assert(UiSettings.edgeBlur) { "渐进模糊默认应为开启" }
+        assert(!UiSettings.nativeStyle) { "原生安卓风格默认应为关闭（保持液态玻璃风格）" }
 
-        UiSettings.setLiquidGlass(ctx, false)
+        UiSettings.setNativeStyle(ctx, true)
+        assert(UiSettings.nativeStyle) { "开启原生安卓风格后状态应即时切换" }
+        assert(ctx.getSharedPreferences("bx_ui", android.content.Context.MODE_PRIVATE).getBoolean("native_style", false)) {
+            "原生安卓风格开关没写进 SharedPreferences"
+        }
+        UiSettings.setNativeStyle(ctx, false)
+        assert(!UiSettings.nativeStyle) { "关闭原生安卓风格后应回到默认风格" }
+
+        assert(UiSettings.themeMode == THEME_MODE_DARK) { "深浅模式默认应为深色（保持旧版观感）" }
+        UiSettings.setThemeMode(ctx, THEME_MODE_LIGHT)
+        assert(UiSettings.themeMode == THEME_MODE_LIGHT) { "切换浅色模式后状态应即时生效" }
+        assert(ctx.getSharedPreferences("bx_ui", android.content.Context.MODE_PRIVATE).getInt("theme_mode", -1) == THEME_MODE_LIGHT) {
+            "深浅模式没写进 SharedPreferences"
+        }
+        UiSettings.setThemeMode(ctx, THEME_MODE_SYSTEM)
+        assert(UiSettings.themeMode == THEME_MODE_SYSTEM)
+        UiSettings.setThemeMode(ctx, THEME_MODE_DARK)
+
+        assert(UiSettings.nativeAccent == 0) { "原生主题色默认应为 0（跟随系统壁纸动态取色）" }
+        UiSettings.setNativeAccent(ctx, 3)
+        assert(UiSettings.nativeAccent == 3) { "切换原生主题色后状态应即时生效" }
+        assert(ctx.getSharedPreferences("bx_ui", android.content.Context.MODE_PRIVATE).getInt("native_accent", -1) == 3) {
+            "原生主题色没写进 SharedPreferences"
+        }
+        UiSettings.setNativeAccent(ctx, 0)
+
+        UiSettings.setLiquidGlassNav(ctx, false)
+        UiSettings.setLiquidGlassButton(ctx, false)
         UiSettings.setEdgeBlur(ctx, false)
-        assert(!UiSettings.liquidGlass)
+        assert(!UiSettings.liquidGlassNav)
+        assert(!UiSettings.liquidGlassButton)
         assert(!UiSettings.edgeBlur)
         val p = ctx.getSharedPreferences("bx_ui", android.content.Context.MODE_PRIVATE)
-        assert(!p.getBoolean("liquid_glass", true)) { "液态玻璃开关没写进 SharedPreferences" }
+        assert(!p.getBoolean("liquid_glass_nav", true)) { "液态玻璃导航栏开关没写进 SharedPreferences" }
+        assert(!p.getBoolean("liquid_glass_button", true)) { "液态玻璃按钮开关没写进 SharedPreferences" }
         assert(!p.getBoolean("edge_blur", true)) { "渐进模糊开关没写进 SharedPreferences" }
 
-        UiSettings.setLiquidGlass(ctx, true)
+        UiSettings.setLiquidGlassNav(ctx, true)
+        UiSettings.setLiquidGlassButton(ctx, true)
         UiSettings.setEdgeBlur(ctx, true)
-        assert(UiSettings.liquidGlass)
+        assert(UiSettings.liquidGlassNav)
+        assert(UiSettings.liquidGlassButton)
+        assert(UiSettings.edgeBlur)
+    }
+
+    /** 旧版单一「液态玻璃」开关迁移：旧键为关时两个新子开关沿用关闭；没写过时默认开启。 */
+    @Test
+    fun legacyLiquidGlassSettingMigratesToTwoChildSwitches() {
+        val ctx = rule.activity.applicationContext
+        val p = ctx.getSharedPreferences("bx_ui", android.content.Context.MODE_PRIVATE)
+        p.edit().clear().putBoolean("liquid_glass", false).commit()
+        UiSettings.resetLoadedForTest()
+        UiSettings.ensureLoaded(ctx)
+        assert(!UiSettings.liquidGlassNav) { "旧版关闭液态玻璃时，液态玻璃导航栏应沿用关闭" }
+        assert(!UiSettings.liquidGlassButton) { "旧版关闭液态玻璃时，液态玻璃按钮应沿用关闭" }
+
+        // 新键各自写入后以新键为准：只开导航栏，按钮仍关
+        UiSettings.setLiquidGlassNav(ctx, true)
+        UiSettings.resetLoadedForTest()
+        UiSettings.ensureLoaded(ctx)
+        assert(UiSettings.liquidGlassNav) { "新键已写入时应以新键为准" }
+        assert(!UiSettings.liquidGlassButton) { "按钮新键未写入时应沿用旧键（关闭）" }
+
+        p.edit().clear().commit()
+        UiSettings.resetLoadedForTest()
+        UiSettings.ensureLoaded(ctx)
+        assert(UiSettings.liquidGlassNav) { "没写过设置时默认开启" }
+        assert(UiSettings.liquidGlassButton)
         assert(UiSettings.edgeBlur)
     }
 

@@ -1,5 +1,8 @@
 package com.bxdownload.compose
 
+
+import com.bxdownload.compose.glassbar.GlassButton
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
@@ -42,12 +45,22 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bxdownload.engine.DouyinParser
+import com.kyant.backdrop.backdrops.layerBackdrop as kyantLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -377,16 +390,21 @@ private fun DouyinGalleryContent(
                 modifier = Modifier.weight(1f),
             )
             val allSelected = count > 0 && selected.size == count
-            Tx(
-                text = if (allSelected) "取消全选" else "全选",
-                color = BxColors.primary,
-                size = 12,
-                bold = true,
-                maxLines = 1,
-                modifier = Modifier.pressClickable {
-                    selectedState.value = if (allSelected) emptySet() else (0 until count).toSet()
-                }.padding(horizontal = 4.dp, vertical = 3.dp),
-            )
+            GlassButton(
+                onClick = { selectedState.value = if (allSelected) emptySet() else (0 until count).toSet() },
+                tint = BxColors.primary,
+                shape = RoundedCornerShape(999.dp),
+                contentPaddingH = 10.dp,
+                modifier = Modifier.padding(start = 8.dp).height(28.dp),
+            ) {
+                Tx(
+                    text = if (allSelected) "取消全选" else "全选",
+                    color = BxColors.primary,
+                    size = 12,
+                    bold = true,
+                    maxLines = 1,
+                )
+            }
         }
         Tx(
             text = "点击图片可预览，左上角勾选多张，右下角「下载」保存单张",
@@ -456,7 +474,7 @@ private fun DouyinGalleryContent(
             BxOutlineButton(
                 text = if (chosen.isEmpty()) "下载所选" else "下载所选 (${chosen.size})",
                 modifier = Modifier.weight(1f),
-                tint = if (chosen.isEmpty()) BxColors.hint else BxColors.text,
+                tint = if (chosen.isEmpty()) BxColors.text2 else BxColors.text,
                 bold = true,
                 fontSize = 13,
                 height = 42.dp,
@@ -477,6 +495,24 @@ private fun DouyinGalleryContent(
     }
 }
 
+/** 大图集可视区域调度：图片预取范围大于玻璃录制范围，进入屏幕前已准备好，离开后及时释放。 */
+internal object GalleryViewportPolicy {
+    const val LOAD_AHEAD_SCREENS = 1.5f
+    const val RECORD_AHEAD_SCREENS = 0.35f
+
+    fun shouldLoad(top: Float, bottom: Float, viewportHeightPx: Int): Boolean =
+        intersectsViewport(top, bottom, viewportHeightPx, LOAD_AHEAD_SCREENS)
+
+    fun shouldRecord(top: Float, bottom: Float, viewportHeightPx: Int): Boolean =
+        intersectsViewport(top, bottom, viewportHeightPx, RECORD_AHEAD_SCREENS)
+
+    private fun intersectsViewport(top: Float, bottom: Float, viewportHeightPx: Int, marginScreens: Float): Boolean {
+        if (viewportHeightPx <= 0 || bottom < top) return false
+        val margin = viewportHeightPx * marginScreens
+        return bottom >= -margin && top <= viewportHeightPx + margin
+    }
+}
+
 /** 图集双列中的单张图片格子：点击图片预览、左上角勾选、右下角单独下载。 */
 @Composable
 private fun DouyinGridCell(
@@ -489,32 +525,63 @@ private fun DouyinGridCell(
     onDownload: (Int) -> Unit,
 ) {
     val density = LocalDensity.current
+    val view = LocalView.current
     val targetPx = remember(density.density) {
         (180f * density.density).roundToInt().coerceIn(300, 480)
     }
+    // 首屏少量格子先允许加载，其余格子等第一次布局得到真实位置后再决定。
+    var loadNearViewport by remember { mutableStateOf(index < 4) }
+    var recordNearViewport by remember { mutableStateOf(index < 4) }
+    val glassActive = !UiSettings.nativeStyle && isBlurEffectsSupported() && UiSettings.liquidGlassButton
+    // 只有接近屏幕的格子才持有 GraphicsLayer；远处格子不再逐张维持全尺寸背景录制。
+    val cellBackdrop = if (glassActive && recordNearViewport) rememberKyantLayerBackdrop() else null
     Box(
         modifier = modifier
             .aspectRatio(0.78f)
+            .onGloballyPositioned { coordinates ->
+                val viewportHeight = view.height
+                if (viewportHeight > 0) {
+                    val top = coordinates.positionInWindow().y
+                    val bottom = top + coordinates.size.height
+                    val shouldLoad = GalleryViewportPolicy.shouldLoad(top, bottom, viewportHeight)
+                    val shouldRecord = GalleryViewportPolicy.shouldRecord(top, bottom, viewportHeight)
+                    // 只在跨越预取边界时写状态；普通滚动不会触发逐帧重组。
+                    if (loadNearViewport != shouldLoad) loadNearViewport = shouldLoad
+                    if (recordNearViewport != shouldRecord) recordNearViewport = shouldRecord
+                }
+            }
             .clip(RoundedCornerShape(14.dp))
             .background(BxColors.surface2)
             .pressClickable { onPreview(index) },
     ) {
-        RemoteBitmapImage(
-            url = url,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
-            targetWidthPx = targetPx,
-        )
-        // 底部渐变，托住下载按钮
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(48.dp)
-                .background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))),
-                ),
-        )
+                .matchParentSize()
+                .then(if (cellBackdrop != null) Modifier.kyantLayerBackdrop(cellBackdrop) else Modifier),
+        ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(BxColors.surface2),
+            )
+            RemoteBitmapImage(
+                url = url,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                targetWidthPx = targetPx,
+                loadEnabled = loadNearViewport,
+            )
+            // 底部渐变，托住下载按钮（录进采样层，让按钮采样到被压暗的底图）
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .background(
+                        Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))),
+                    ),
+            )
+        }
         // 左上角选择框（热区 38dp 方便点击）
         Box(
             modifier = Modifier
@@ -551,17 +618,35 @@ private fun DouyinGridCell(
         ) {
             Tx(text = "${index + 1}", color = Color.White, size = 10, bold = true, maxLines = 1)
         }
-        // 右下角单张下载
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(6.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xE63482FF))
-                .pressClickable { onDownload(index) }
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-        ) {
-            Tx(text = "下载", color = Color.White, size = 11, bold = true, maxLines = 1)
+        // 右下角单张下载：可见区域使用真实折射玻璃；远处格子不执行看不见的环境模糊。
+        if (glassActive && cellBackdrop == null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0x66000000))
+                    .pressClickable { onDownload(index) }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Tx(text = "下载", color = Color.White, size = 11, bold = true, maxLines = 1)
+            }
+        } else {
+            GlassButton(
+                onClick = { onDownload(index) },
+                tint = BxColors.primary,
+                shape = RoundedCornerShape(999.dp),
+                contentPaddingH = 10.dp,
+                backdrop = cellBackdrop,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .height(28.dp),
+            ) {
+                Tx(text = "下载", color = Color.White, size = 11, bold = true, maxLines = 1)
+            }
         }
     }
 }
@@ -591,7 +676,8 @@ private object RemoteBitmapCache {
     }
 }
 
-private val imageLoadDispatcher = Dispatchers.IO.limitedParallelism(4)
+// 同时最多处理一行两张图，避免网络、双次解码和 GPU 上传在同一帧争抢 CPU / 内存带宽。
+private val imageLoadDispatcher = Dispatchers.IO.limitedParallelism(2)
 
 @Composable
 fun RemoteBitmapImage(
@@ -599,13 +685,23 @@ fun RemoteBitmapImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     targetWidthPx: Int = DEFAULT_IMAGE_TARGET_PX,
+    loadEnabled: Boolean = true,
 ) {
+    val context = LocalContext.current.applicationContext
     val cacheKey = "$url@$targetWidthPx"
-    val cached = remember(cacheKey) { RemoteBitmapCache.get(cacheKey) }
-    val bitmap by produceState<ImageBitmap?>(initialValue = cached, cacheKey) {
+    val cached = remember(cacheKey, loadEnabled) {
+        if (loadEnabled) RemoteBitmapCache.get(cacheKey) else null
+    }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cached, cacheKey, loadEnabled) {
+        if (!loadEnabled) {
+            // 离开预取区域后释放 composable 对 Bitmap 的强引用；LruCache 仍保留近期缩略图供快速复用。
+            value = null
+            return@produceState
+        }
+        value = RemoteBitmapCache.get(cacheKey)
         if (value == null) {
             value = withContext(imageLoadDispatcher) {
-                loadRemoteBitmap(url, targetWidthPx)
+                loadRemoteBitmap(context, url, targetWidthPx)
             }
         }
     }
@@ -622,38 +718,53 @@ fun RemoteBitmapImage(
     }
 }
 
-private fun loadRemoteBitmap(url: String, targetWidthPx: Int): ImageBitmap? {
+/** 下载到临时文件后两次 decodeFile，避免完整压缩字节与解码 Bitmap 同时占用堆内存。 */
+private suspend fun loadRemoteBitmap(context: Context, url: String, targetWidthPx: Int): ImageBitmap? {
     if (url.isBlank()) return null
     val target = targetWidthPx.coerceIn(160, 720)
     val cacheKey = "$url@$target"
     RemoteBitmapCache.get(cacheKey)?.let { return it }
-    var c: HttpURLConnection? = null
+    var connection: HttpURLConnection? = null
+    var tempFile: File? = null
     return try {
-        c = URL(url).openConnection() as HttpURLConnection
-        c.instanceFollowRedirects = true
-        c.connectTimeout = 10000
-        c.readTimeout = 15000
-        c.setRequestProperty("User-Agent", DouyinParser.UA)
-        c.setRequestProperty("Referer", DouyinParser.REFERER)
-        c.setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
-        val bytes = c.inputStream.use { it.readBytes() }
-        if (bytes.isEmpty()) return null
+        connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 10000
+            readTimeout = 15000
+            setRequestProperty("User-Agent", DouyinParser.UA)
+            setRequestProperty("Referer", DouyinParser.REFERER)
+            setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
+        }
+        val file = File.createTempFile("douyin_thumb_", ".img", context.cacheDir)
+        tempFile = file
+        connection.inputStream.use { input ->
+            file.outputStream().buffered().use { output -> input.copyTo(output, bufferSize = 64 * 1024) }
+        }
+        // 快速滑出预取区后，不再继续做昂贵的图片解码。
+        currentCoroutineContext().ensureActive()
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
         val sample = calcInSampleSize(bounds.outWidth, bounds.outHeight, target)
+        currentCoroutineContext().ensureActive()
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        val bmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
         val image = bmp.asImageBitmap()
         RemoteBitmapCache.put(cacheKey, image)
         image
+    } catch (cancelled: CancellationException) {
+        throw cancelled
     } catch (_: Throwable) {
         null
     } finally {
         try {
-            c?.disconnect()
+            connection?.disconnect()
+        } catch (_: Throwable) {
+        }
+        try {
+            tempFile?.delete()
         } catch (_: Throwable) {
         }
     }

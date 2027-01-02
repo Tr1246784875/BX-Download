@@ -17,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.RectangleShape
@@ -29,6 +30,7 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +57,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,17 +66,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,37 +88,54 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.bxdownload.compose.glassbar.GlassButton
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text as M3Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.BasicText
 import kotlinx.coroutines.delay
+import kotlin.math.ceil
 import kotlin.math.pow
 
-/** 旧版原生界面沿用的暗色配色（app/src/main/res/values/colors.xml）。 */
+/**
+ * 全局配色（按风格与深浅色动态取值，读取 [UiSettings.nativeStyle] / [BxThemeRuntime.fraction] 状态，切换即时重组）：
+ * - 默认液态玻璃 / Miuix 风格：暗色（纯黑背景 + 深灰卡片）与浅色（浅灰背景 + 纯白卡片）两套颜色按主题进度平滑插值；
+ * - 原生安卓风格：Material 3（Material You 动态取色 / 自定义主题色的浅色 + 深色配色）的色调角色，同样随主题进度插值：
+ *   背景 = surface，卡片 = surfaceContainer，输入框 / 填充 = surfaceContainerHighest，文字 = onSurface / onSurfaceVariant。
+ */
 object BxColors {
-    // Miuix / HyperOS 深色配色：纯黑背景 + 深灰填充卡片，全程无描边
-    val bg = Color(0xFF000000)
-    val surface = Color(0xFF1C1C1E)
-    val surface2 = Color(0xFF2C2C2E)
-    val stroke = Color(0xFF393939) // 仅用作分隔线
-    val text = Color(0xFFF2F2F2)
-    val text2 = Color(0xFFAEAEB2)
-    val hint = Color(0xFF7C7C80)
-    val primary = Color(0xFF3482FF)
-    val ok = Color(0xFF34D399)
-    val warn = Color(0xFFFBBF24)
-    val err = Color(0xFFF2555A)
+    private val native: Boolean get() = UiSettings.nativeStyle
+    private val ns get() = BxNativePalette.scheme
+    private val f: Float get() = BxThemeRuntime.fraction
+    private fun g(light: Color, dark: Color): Color = lerp(light, dark, f)
 
-    val buttonBg = Color(0xFF2C2C2E)
-    val buttonStroke = Color(0xFF393939)
-    val track = Color(0xFF333336)
-    val inputFocusBg = Color(0xFF3A3A3C)
-    val chipActiveBg = Color(0xFF2B3B54)
-    val ghostBg = Color(0xFF2C2C2E)
-    val dialogTop = Color(0xFF1C1C1E)
-    val dialogBottom = Color(0xFF1C1C1E)
-    val dialogStroke = Color(0xFF393939)
+    val bg: Color get() = if (native) ns.surface else g(Color(0xFFF4F5F8), Color(0xFF000000))
+    val surface: Color get() = if (native) ns.surfaceContainer else g(Color(0xFFFFFFFF), Color(0xFF1C1C1E))
+    val surface2: Color get() = if (native) ns.surfaceContainerHighest else g(Color(0xFFECEDF1), Color(0xFF2C2C2E))
+    val stroke: Color get() = if (native) ns.outlineVariant else g(Color(0xFFE2E3E8), Color(0xFF393939)) // 仅用作分隔线
+    val text: Color get() = if (native) ns.onSurface else g(Color(0xFF141518), Color(0xFFF2F2F2))
+    val text2: Color get() = if (native) ns.onSurfaceVariant else g(Color(0xFF60636B), Color(0xFFAEAEB2))
+    val hint: Color get() = if (native) ns.outline else g(Color(0xFF8E9199), Color(0xFF7C7C80))
+    val primary: Color get() = if (native) ns.primary else g(Color(0xFF2478FF), Color(0xFF3482FF))
+    val ok: Color get() = if (native) g(Color(0xFF146C3E), Color(0xFF6DD58C)) else g(Color(0xFF12A66A), Color(0xFF34D399))
+    val warn: Color get() = if (native) g(Color(0xFF8A5300), Color(0xFFFDD663)) else g(Color(0xFFC77700), Color(0xFFFBBF24))
+    val err: Color get() = if (native) ns.error else g(Color(0xFFD93A3F), Color(0xFFF2555A))
+
+    val buttonBg: Color get() = if (native) ns.surfaceContainerHighest else g(Color(0xFFE9EAF0), Color(0xFF2C2C2E))
+    val buttonStroke: Color get() = if (native) ns.outlineVariant else g(Color(0xFFD5D7DE), Color(0xFF393939))
+    val track: Color get() = if (native) ns.surfaceContainerHighest else g(Color(0xFFE3E4EA), Color(0xFF333336))
+    val inputFocusBg: Color get() = if (native) ns.surfaceContainerHighest else g(Color(0xFFE4E6EC), Color(0xFF3A3A3C))
+    val chipActiveBg: Color get() = if (native) ns.secondaryContainer else g(Color(0xFFD7E6FF), Color(0xFF2B3B54))
+    val ghostBg: Color get() = if (native) ns.surfaceContainerHigh else g(Color(0xFFEBECF0), Color(0xFF2C2C2E))
+    val dialogTop: Color get() = if (native) ns.surfaceContainerHigh else g(Color(0xFFFFFFFF), Color(0xFF1C1C1E))
+    val dialogBottom: Color get() = if (native) ns.surfaceContainerHigh else g(Color(0xFFFFFFFF), Color(0xFF1C1C1E))
+    val dialogStroke: Color get() = if (native) ns.outlineVariant else g(Color(0xFFE2E3E8), Color(0xFF393939))
 }
 
 /** Android DecelerateInterpolator(factor) 的等价曲线：1 - (1 - t)^(2 * factor)。 */
@@ -151,22 +175,31 @@ fun Tx(
     )
 }
 
-/** 无涟漪点击。 */
+/** 无涟漪点击（原生安卓风格下改为标准 Material 水波纹）。 */
 @Composable
 fun Modifier.clickFlat(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
+    val indication = if (UiSettings.nativeStyle) LocalIndication.current else null
     return this.clickable(
         interactionSource = interaction,
-        indication = null,
+        indication = indication,
         enabled = enabled,
         onClick = onClick,
     )
 }
 
-/** 按压反馈：按下缩到 0.95（90ms），松手回到 1（180ms），无过冲。 */
+/** 按压反馈：默认液态玻璃风格按下缩到 0.95（90ms），松手回到 1（180ms），无过冲；原生安卓风格为标准水波纹。 */
 @Composable
 fun Modifier.pressClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier {
     val interaction = remember { MutableInteractionSource() }
+    if (UiSettings.nativeStyle) {
+        return this.clickable(
+            interactionSource = interaction,
+            indication = LocalIndication.current,
+            enabled = enabled,
+            onClick = onClick,
+        )
+    }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.95f else 1f,
@@ -203,7 +236,74 @@ fun BxCard(
     )
 }
 
-/** 次要按钮：Miuix 风格，灰色填充 + 16dp 圆角，无描边。 */
+/** 原生安卓风格的纯色胶囊按钮（Material 3 色调角色 + 标准水波纹，无描边，尺寸沿用原按钮高度）。 */
+@Composable
+private fun NativePillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    container: Color,
+    contentColor: Color,
+    fontSize: Int,
+    bold: Boolean,
+    paddingH: Dp,
+) {
+    val shape = CircleShape
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(container)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = paddingH),
+        contentAlignment = Alignment.Center,
+    ) {
+        Tx(text = text, color = contentColor, size = fontSize, bold = bold, maxLines = 1)
+    }
+}
+
+/** 默认液态玻璃风格关闭玻璃时的「最初的纯色填充按钮」：实心胶囊 + 水波纹（无玻璃折射 / 按压形变）。 */
+@Composable
+private fun SolidFillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    container: Color,
+    contentColor: Color,
+    shape: Shape,
+    fontSize: Int,
+    bold: Boolean,
+    paddingH: Dp,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
+            .clip(shape)
+            .background(container)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = paddingH),
+        contentAlignment = Alignment.Center,
+    ) {
+        Tx(text = text, color = contentColor, size = fontSize, bold = bold, maxLines = 1)
+    }
+}
+
+/** 次要按钮：默认风格为透明玻璃胶囊（关闭液态玻璃按钮后回退最初的纯色填充按钮 #2C2C2E）；原生安卓风格为 Material 3 Outlined 胶囊按钮。 */
 @Composable
 fun BxOutlineButton(
     text: String,
@@ -217,27 +317,58 @@ fun BxOutlineButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(corner)
-    Box(
-        modifier = modifier
-            .height(height)
-            .pressClickable(enabled = enabled, onClick = onClick)
-            .clip(shape)
-            .background(BxColors.buttonBg)
-            .padding(horizontal = paddingH),
-        contentAlignment = Alignment.Center,
-    ) {
-        Tx(
+    val native = UiSettings.nativeStyle
+    if (native) {
+        val s = BxNativePalette.scheme
+        NativePillButton(
             text = text,
-            color = if (enabled) tint else tint.copy(alpha = 0.4f),
-            size = fontSize,
+            onClick = onClick,
+            modifier = modifier.height(height),
+            enabled = enabled,
+            // Clean Material 3：无描边的 Filled Tonal 按钮（surfaceContainerHighest + 水波纹）
+            container = if (enabled) s.surfaceContainerHighest else s.onSurface.copy(alpha = 0.12f),
+            contentColor = if (enabled) tint else s.onSurface.copy(alpha = 0.38f),
+            fontSize = fontSize,
             bold = bold,
-            maxLines = 1,
+            paddingH = paddingH,
         )
+        return
     }
+    val glassOn = isBlurEffectsSupported() && UiSettings.liquidGlassButton
+    if (glassOn) {
+        GlassButton(
+            onClick = onClick,
+            enabled = enabled,
+            tint = tint,
+            shape = RoundedCornerShape(corner),
+            contentPaddingH = paddingH,
+            modifier = modifier.height(height),
+        ) {
+            Tx(
+                text = text,
+                color = tint,
+                size = fontSize,
+                bold = bold,
+                maxLines = 1,
+            )
+        }
+        return
+    }
+    SolidFillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier.height(height),
+        enabled = enabled,
+        container = BxColors.buttonBg,
+        contentColor = tint,
+        shape = RoundedCornerShape(corner),
+        fontSize = fontSize,
+        bold = bold,
+        paddingH = paddingH,
+    )
 }
 
-/** 主按钮（bg_btn_primary）。 */
+/** 主按钮：默认风格为主题色玻璃胶囊（关闭后回退最初的纯色填充主按钮 #3482FF + 白字）；原生安卓风格为 Material 3 Filled 胶囊按钮。 */
 @Composable
 fun BxPrimaryButton(
     text: String,
@@ -249,48 +380,110 @@ fun BxPrimaryButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(corner)
-    Box(
-        modifier = modifier
-            .height(height)
-            .pressClickable(enabled = enabled, onClick = onClick)
-            .clip(shape)
-            .background(if (enabled) BxColors.primary else BxColors.primary.copy(alpha = 0.32f))
-            .padding(horizontal = paddingH),
-        contentAlignment = Alignment.Center,
-    ) {
-        Tx(
+    val native = UiSettings.nativeStyle
+    if (native) {
+        val s = BxNativePalette.scheme
+        NativePillButton(
             text = text,
-            color = Color.White.copy(alpha = if (enabled) 1f else 0.55f),
-            size = fontSize,
+            onClick = onClick,
+            modifier = modifier.height(height),
+            enabled = enabled,
+            container = if (enabled) s.primary else s.onSurface.copy(alpha = 0.12f),
+            contentColor = if (enabled) s.onPrimary else s.onSurface.copy(alpha = 0.38f),
+            fontSize = fontSize,
             bold = true,
-            maxLines = 1,
+            paddingH = paddingH,
         )
+        return
     }
+    val glassOn = isBlurEffectsSupported() && UiSettings.liquidGlassButton
+    if (glassOn) {
+        GlassButton(
+            onClick = onClick,
+            enabled = enabled,
+            tint = BxColors.primary,
+            shape = RoundedCornerShape(corner),
+            contentPaddingH = paddingH,
+            modifier = modifier.height(height),
+        ) {
+            Tx(
+                text = text,
+                color = BxColors.primary,
+                size = fontSize,
+                bold = true,
+                maxLines = 1,
+            )
+        }
+        return
+    }
+    SolidFillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier.height(height),
+        enabled = enabled,
+        container = BxColors.primary,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(corner),
+        fontSize = fontSize,
+        bold = true,
+        paddingH = paddingH,
+    )
 }
 
-/** 弹窗次要按钮（bg_btn_ghost）。 */
+/** 弹窗次要按钮：默认风格为透明玻璃胶囊（关闭后回退纯色填充按钮）；原生安卓风格为 Material 3 Text 按钮（无底色）。 */
 @Composable
 fun BxGhostButton(
     text: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        modifier = modifier
-            .height(42.dp)
-            .pressClickable(onClick = onClick)
-            .clip(shape)
-            .background(BxColors.ghostBg)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Tx(text = text, color = BxColors.text2, size = 14, maxLines = 1)
+    val native = UiSettings.nativeStyle
+    if (native) {
+        val s = BxNativePalette.scheme
+        NativePillButton(
+            text = text,
+            onClick = onClick,
+            modifier = modifier.height(42.dp),
+            enabled = true,
+            container = Color.Transparent,
+            contentColor = s.primary,
+            fontSize = 14,
+            bold = false,
+            paddingH = 16.dp,
+        )
+        return
     }
+    val glassOn = isBlurEffectsSupported() && UiSettings.liquidGlassButton
+    if (glassOn) {
+        GlassButton(
+            onClick = onClick,
+            tint = BxColors.text2,
+            shape = RoundedCornerShape(16.dp),
+            contentPaddingH = 16.dp,
+            modifier = modifier.height(42.dp),
+        ) {
+            Tx(text = text, color = BxColors.text2, size = 14, maxLines = 1)
+        }
+        return
+    }
+    SolidFillButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier.height(42.dp),
+        enabled = true,
+        container = BxColors.buttonBg,
+        contentColor = BxColors.text2,
+        shape = RoundedCornerShape(16.dp),
+        fontSize = 14,
+        bold = false,
+        paddingH = 16.dp,
+    )
 }
 
-/** Miuix 风格开关：深灰轨道 + 白色圆点，切换时轨道变色、圆点 180ms 位移；enabled=false 时置灰不可点。 */
+/**
+ * 开关：默认风格为液态玻璃开关（Kyant0 LiquidToggle 移植，见 glassbar/LiquidSwitch.kt）；
+ * 原生安卓风格为 Material 3 官方 [Switch]（标准滑块 / 轨道动画 + 水波纹），颜色取 Material You 色调角色。
+ */
 @Composable
 fun BxSwitch(
     checked: Boolean,
@@ -298,37 +491,45 @@ fun BxSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 0.dp,
-        animationSpec = tween(180, easing = decelEasing(1.6f)),
-        label = "switchThumb",
-    )
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) BxColors.primary else BxColors.track,
-        animationSpec = tween(180),
-        label = "switchTrack",
-    )
-    Box(
-        modifier = modifier
-            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
-            .size(width = 50.dp, height = 30.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(trackColor)
-            .pressClickable(enabled = enabled) { onCheckedChange(!checked) },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(start = 2.dp)
-                .offset(x = thumbOffset)
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(Color.White),
+    if (UiSettings.nativeStyle) {
+        val s = BxNativePalette.scheme
+        val disabledFg = s.onSurface.copy(alpha = 0.38f)
+        val disabledBg = s.onSurface.copy(alpha = 0.12f)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = s.onPrimary,
+                checkedTrackColor = s.primary,
+                checkedBorderColor = s.primary,
+                checkedIconColor = s.onPrimaryContainer,
+                uncheckedThumbColor = s.outline,
+                uncheckedTrackColor = s.surfaceContainerHighest,
+                uncheckedBorderColor = s.outline,
+                uncheckedIconColor = s.surfaceVariant,
+                disabledCheckedThumbColor = disabledFg,
+                disabledCheckedTrackColor = disabledBg,
+                disabledCheckedBorderColor = Color.Transparent,
+                disabledCheckedIconColor = s.surface,
+                disabledUncheckedThumbColor = disabledFg,
+                disabledUncheckedTrackColor = Color.Transparent,
+                disabledUncheckedBorderColor = disabledBg,
+                disabledUncheckedIconColor = s.surface,
+            ),
         )
+        return
     }
+    com.bxdownload.compose.glassbar.LiquidSwitch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+    )
 }
 
-/** 输入框：Miuix 风格，灰色填充 + 16dp 圆角，无描边，聚焦时底色提亮。 */
+/** 输入框：默认风格 Miuix（灰色填充 + 16dp 圆角，聚焦底色提亮）；原生安卓风格为 Material 3 Filled 输入框（顶部 4dp 圆角 + 底部指示线）。 */
 @Composable
 fun BxTextField(
     value: String,
@@ -342,11 +543,53 @@ fun BxTextField(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(16.dp)
-    val bg = if (focused) BxColors.inputFocusBg else BxColors.surface2
     var base = modifier
     if (height != null) base = base.then(Modifier.height(height))
     if (minHeight != null) base = base.then(Modifier.defaultMinSize(minHeight = minHeight))
+    if (UiSettings.nativeStyle) {
+        val s = BxNativePalette.scheme
+        // Clean Material 3：圆角胶囊搜索框（surfaceContainerHighest 填充 + 无描边 + 无底线，聚焦时底色略提亮）
+        val shape = CircleShape
+        val bg by animateColorAsState(
+            targetValue = if (focused) s.surfaceContainerHigh else s.surfaceContainerHighest,
+            animationSpec = tween(180),
+            label = "tfPillBg",
+        )
+        Box(
+            modifier = base
+                .clip(shape)
+                .background(bg)
+                .padding(horizontal = 18.dp, vertical = if (singleLine) 0.dp else 12.dp),
+            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = { next ->
+                    if (maxLength == null || next.length <= maxLength) onValueChange(next)
+                },
+                singleLine = singleLine,
+                interactionSource = interaction,
+                cursorBrush = SolidColor(s.primary),
+                textStyle = TextStyle(color = s.onSurface, fontSize = 14.sp),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    if (value.isEmpty()) {
+                        Tx(
+                            text = hint,
+                            color = s.onSurfaceVariant,
+                            size = 14,
+                            maxLines = if (singleLine) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                },
+            )
+        }
+        return
+    }
+    val shape = RoundedCornerShape(16.dp)
+    val bg = if (focused) BxColors.inputFocusBg else BxColors.surface2
     Box(
         modifier = base
             .clip(shape)
@@ -406,12 +649,6 @@ fun FlowBorderButton(
             val topLeft = Offset(inset, inset)
             val rectSize = Size(w - stroke, h - stroke)
             val corner = CornerRadius(radius, radius)
-            drawRoundRect(
-                color = if (pressed) Color(0xFF22335C) else Color(0xFF182340),
-                topLeft = topLeft,
-                size = rectSize,
-                cornerRadius = corner,
-            )
             val span = w * 1.6f
             val x0 = -span + phase * (w + span * 2f)
             // 首尾同色，循环平移时不会出现断色
@@ -486,13 +723,17 @@ fun IndeterminateBar(color: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** 列表项进场：淡入 + 上移 18dp → 0，按 index 错开 40ms（最多 7 档），220ms 减速，无回弹。 */
+/** 列表项进场：默认风格淡入 + 上移 18dp → 0，按 index 错开 40ms（最多 7 档），220ms 减速，无回弹；原生安卓风格列表直接出现（更流畅，省掉逐项动画开销）。 */
 @Composable
 fun EnterItem(
     index: Int,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    if (UiSettings.nativeStyle) {
+        Box(modifier = modifier) { content() }
+        return
+    }
     val progress = remember { Animatable(0f) }
     val density = LocalDensity.current
     LaunchedEffect(Unit) {
@@ -524,7 +765,11 @@ private fun BxMiuixCard(
     content: @Composable () -> Unit,
 ) {
     Box(
-        modifier = modifier.squircleSurface(color = BxColors.dialogTop, cornerRadius = cornerRadius),
+        modifier = modifier.squircleSurface(
+            // 透出 DialogScrim 已经模糊过的页面，不重复执行第二层全屏模糊。
+            color = BxColors.dialogTop.copy(alpha = 0.72f),
+            cornerRadius = cornerRadius,
+        ),
     ) {
         content()
     }
@@ -533,9 +778,25 @@ private fun BxMiuixCard(
 /** 供弹窗背景渐进磨砂采样的页面捕获层（Android 13+ 才有，低版本为 null）。 */
 val LocalDialogBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
+/** 所有 BxDialog 的可见计数：没有弹窗时根布局不挂全屏录制层，避免空转。 */
+internal object BxDialogRuntime {
+    private var visibleCount by mutableStateOf(0)
+    val hasVisibleDialogs: Boolean get() = visibleCount > 0
+
+    fun onOpened() {
+        visibleCount++
+    }
+
+    fun onClosed() {
+        visibleCount = (visibleCount - 1).coerceAtLeast(0)
+    }
+}
+
 private const val DIALOG_EXIT_MS = 210L
 private const val DIALOG_ENTER_GUARD_MS = 430L
 private const val DIALOG_MAX_BLUR_DP = 18f
+/** 弹窗背景模糊半径的分档步长（dp）：进度动画只跨档时重建全屏模糊修饰符，避免每帧新建 */
+private const val DIALOG_BLUR_STEP_DP = 3f
 
 /**
  * 统一自定义 Dialog：Miuix Card（squircle 超圆角）+ Folme 弹簧入场（从屏幕中心 scale + 淡入），
@@ -558,6 +819,12 @@ fun BxDialog(
     dismissSignal: Int = 0,
     content: (@Composable () -> Unit)? = null,
 ) {
+    // 原生安卓与 Miuix 共用透明磨砂窗口；计数用于按需开启根布局录制。
+    DisposableEffect(Unit) {
+        BxDialogRuntime.onOpened()
+        onDispose { BxDialogRuntime.onClosed() }
+    }
+    val native = UiSettings.nativeStyle
     Dialog(
         onDismissRequest = { },
         properties = DialogProperties(
@@ -650,7 +917,35 @@ fun BxDialog(
             // 背景：渐进磨砂 + 暗化遮罩；单独子组件读取进度，只重组这一小层
             DialogScrim(backdrop = backdrop, progress = blurProgress)
 
-            // Miuix 卡片：squircle 超圆角，深色纯色填充，无发光 / 无多层阴影 / 无描边
+            if (native) {
+                // Material 3 内容排版 + 半透明表面；底下是同一个高斯模糊层。
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 560.dp)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = panelAlpha
+                        }
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(BxNativePalette.scheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                        .clickFlat { },
+                ) {
+                    NativeDialogContent(
+                        title = title,
+                        message = message,
+                        messageLineSpacingSp = messageLineSpacingSp,
+                        positiveText = positiveText,
+                        onPositive = { dismiss { onPositive?.invoke() } },
+                        negativeText = negativeText,
+                        onNegative = { dismiss { onNegative?.invoke() } },
+                        content = content,
+                    )
+                }
+            } else {
+            // Miuix 卡片：squircle 超圆角半透明表面，无发光 / 无多层阴影 / 无描边
             BxMiuixCard(
                 modifier = Modifier
                     .padding(horizontal = 34.dp)
@@ -711,6 +1006,87 @@ fun BxDialog(
                     }
                 }
             }
+            }
+        }
+    }
+}
+
+/**
+ * 原生安卓对话框的 Material 3 内容；窗口、磨砂背景与进退场统一由 BxDialog 负责。
+ */
+@Composable
+private fun NativeDialogContent(
+    title: String,
+    message: String?,
+    messageLineSpacingSp: Int,
+    positiveText: String?,
+    onPositive: () -> Unit,
+    negativeText: String?,
+    onNegative: () -> Unit,
+    content: (@Composable () -> Unit)?,
+) {
+    val s = BxNativePalette.scheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp, bottom = if (negativeText.isNullOrEmpty() && positiveText.isNullOrEmpty()) 24.dp else 12.dp),
+    ) {
+        if (title.isNotEmpty()) {
+            M3Text(
+                text = title,
+                color = s.onSurface,
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+        if (!message.isNullOrEmpty() || content != null) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .padding(top = if (title.isNotEmpty()) 16.dp else 0.dp),
+            ) {
+                if (!message.isNullOrEmpty()) {
+                    M3Text(
+                        text = message,
+                        color = s.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = (14 + messageLineSpacingSp).sp),
+                    )
+                }
+                if (content != null) {
+                    Box(modifier = Modifier.padding(top = if (!message.isNullOrEmpty()) 12.dp else 0.dp)) {
+                        content()
+                    }
+                }
+            }
+        }
+        if (!negativeText.isNullOrEmpty() || !positiveText.isNullOrEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, top = 12.dp, end = 16.dp, bottom = 12.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!negativeText.isNullOrEmpty()) {
+                    TextButton(
+                        onClick = onNegative,
+                        colors = ButtonDefaults.textButtonColors(contentColor = s.primary),
+                    ) {
+                        M3Text(text = negativeText, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                if (!negativeText.isNullOrEmpty() && !positiveText.isNullOrEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (!positiveText.isNullOrEmpty()) {
+                    TextButton(
+                        onClick = onPositive,
+                        colors = ButtonDefaults.textButtonColors(contentColor = s.primary),
+                    ) {
+                        M3Text(text = positiveText, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
         }
     }
 }
@@ -718,18 +1094,25 @@ fun BxDialog(
 /** 弹窗背景层：Android 13+ 渐进磨砂（强度随动画进度），低版本半透遮罩。 */
 @Composable
 private fun DialogScrim(backdrop: Backdrop?, progress: State<Float>) {
-    val p = progress.value.coerceIn(0f, 1f)
     Box(modifier = Modifier.fillMaxSize()) {
         if (backdrop != null) {
-            // 正常（均匀）模糊：全屏同一强度，随弹窗展开逐渐加强；保留原模糊半径与遮罩强度
-            val blurModifier = remember(backdrop, p) {
-                if (p <= 0.001f) {
+            // 正常（均匀）模糊：全屏同一强度，随弹窗展开逐渐加强；保留原模糊半径与遮罩强度。
+            // 冷启动优化：模糊半径按 3dp 分档，只在跨档时重建 textureBlur 修饰符（原来动画期间每帧都新建一个全屏模糊节点）；
+            // 暗化遮罩的透明度在 graphicsLayer 绘制阶段才读进度，逐帧只重绘不重组。
+            val blurBucket by remember(backdrop, progress) {
+                derivedStateOf {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    if (p <= 0.001f) 0 else ceil(DIALOG_MAX_BLUR_DP * p / DIALOG_BLUR_STEP_DP).toInt()
+                }
+            }
+            val blurModifier = remember(backdrop, blurBucket) {
+                if (blurBucket <= 0) {
                     Modifier
                 } else {
                     Modifier.textureBlur(
                         backdrop = backdrop,
                         shape = RectangleShape,
-                        blurRadius = DIALOG_MAX_BLUR_DP * p,
+                        blurRadius = (blurBucket * DIALOG_BLUR_STEP_DP).coerceAtMost(DIALOG_MAX_BLUR_DP),
                         noiseCoefficient = 0f,
                         enabled = true,
                     )
@@ -740,7 +1123,7 @@ private fun DialogScrim(backdrop: Backdrop?, progress: State<Float>) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = 0.36f * p }
+                    .graphicsLayer { alpha = 0.36f * progress.value.coerceIn(0f, 1f) }
                     .background(Color.Black),
             )
         } else {
@@ -748,7 +1131,7 @@ private fun DialogScrim(backdrop: Backdrop?, progress: State<Float>) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = 0.58f * p }
+                    .graphicsLayer { alpha = 0.58f * progress.value.coerceIn(0f, 1f) }
                     .background(Color.Black),
             )
         }

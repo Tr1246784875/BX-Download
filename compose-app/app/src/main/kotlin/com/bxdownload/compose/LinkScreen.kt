@@ -311,12 +311,11 @@ fun LinkScreen(
                         hint = "输入下载链接\n支持抖音短视频、图集解析和下载链接解析",
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
                             .animateContentSize(
                                 animationSpec = tween(durationMillis = 260, easing = decelEasing(1.5f)),
                                 alignment = Alignment.TopStart,
                             ),
-                        minHeight = 84.dp,
+                        minHeight = if (UiSettings.nativeStyle) 72.dp else 84.dp,
                     )
                     Spacer(Modifier.width(8.dp))
                     BxOutlineButton(

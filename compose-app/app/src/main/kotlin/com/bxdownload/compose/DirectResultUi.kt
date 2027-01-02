@@ -1,5 +1,7 @@
 package com.bxdownload.compose
 
+
+import com.bxdownload.compose.glassbar.GlassButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -60,18 +62,21 @@ fun DirectResultCard(
                     Tx(text = "$count 条链接", color = BxColors.primary, size = 10, bold = true, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
-                Tx(
-                    text = if (allSelected) "取消全选" else "全选",
-                    color = BxColors.primary,
-                    size = 12,
-                    bold = true,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .pressClickable {
-                            if (allSelected) onClearSelection() else onSelectAll()
-                        }
-                        .padding(horizontal = 4.dp, vertical = 3.dp),
-                )
+                GlassButton(
+                    onClick = { if (allSelected) onClearSelection() else onSelectAll() },
+                    tint = BxColors.primary,
+                    shape = RoundedCornerShape(999.dp),
+                    contentPaddingH = 10.dp,
+                    modifier = Modifier.height(28.dp),
+                ) {
+                    Tx(
+                        text = if (allSelected) "取消全选" else "全选",
+                        color = BxColors.primary,
+                        size = 12,
+                        bold = true,
+                        maxLines = 1,
+                    )
+                }
             }
             if (problems.isNotEmpty()) {
                 Tx(

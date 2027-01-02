@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -60,6 +62,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -202,6 +205,8 @@ fun FloatingBottomBar(
     tabsCount: Int,
     modifier: Modifier = Modifier,
     isBlurEnabled: Boolean = true,
+    /** 仅设置页模式条开启：外框和选中块不铺底色，导航栏保持原样。 */
+    transparentBase: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     // 分頁數變動時整體重建：DampedDragAnimation.modifier 的 pointerInput(Unit) 不會隨新實例重啟，
@@ -214,6 +219,7 @@ fun FloatingBottomBar(
             tabsCount = tabsCount,
             modifier = modifier,
             isBlurEnabled = isBlurEnabled,
+            transparentBase = transparentBase,
             content = content,
         )
     }
@@ -227,6 +233,7 @@ private fun FloatingBottomBarImpl(
     tabsCount: Int,
     modifier: Modifier,
     isBlurEnabled: Boolean,
+    transparentBase: Boolean,
     content: @Composable RowScope.() -> Unit,
 ) {
     val isDark = COUITheme.colorScheme.isDark
@@ -234,14 +241,19 @@ private fun FloatingBottomBarImpl(
     val accentColor = COUITheme.colorScheme.primary
     val tabContentColor = COUITheme.colorScheme.labelPrimary
     val surfaceContainer = COUITheme.colorScheme.cardBackground
-    // 玻璃底色：不再用 40% 白色打底（卡片色在浅色主题是纯白，会像白胶囊），
-    // 只留极淡的中性色——浅色 4% 烟灰、深色 6% 白，其余全靠 blur / vibrancy / lens / 高光。
+    // 导航栏保持原来的低透明中性色；只有模式条显式要求完全不铺底色。
     val containerColor = if (isBlurEnabled) {
-        if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f)
+        if (transparentBase) Color.Transparent
+        else if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f)
     } else {
         surfaceContainer
     }
     val tabsBackdrop = rememberLayerBackdrop()
+    val transparentBorderColor = if (isDark) {
+        Color.White.copy(alpha = 0.34f)
+    } else {
+        Color.Black.copy(alpha = 0.28f)
+    }
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val animationScope = rememberCoroutineScope()
@@ -313,19 +325,20 @@ private fun FloatingBottomBarImpl(
         }
     }
 
-    val interactiveHighlight = remember(animationScope, isLtr, dampedDragAnimation) {
+    val highlightRadiusPx = with(density) { 64.dp.toPx() * 1.2f }
+    val interactiveHighlight = remember(animationScope, isLtr, dampedDragAnimation, tabsCount, highlightRadiusPx) {
         InteractiveHighlight(
             animationScope = animationScope,
+            // 以节点中心为基准计算选中项中心：外层 64dp 栏、内层放大的选中内容录制层共用同一套坐标，
+            // 包含左右各 4dp 内边距，光晕才会正对按钮中心而不是整体偏左 4dp。
             position = { size, _ ->
+                val offsetFromCenter = (dampedDragAnimation.value + 0.5f - tabsCount / 2f) * tabWidthPx
                 Offset(
-                    x = if (isLtr) {
-                        (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
-                    } else {
-                        size.width - (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
-                    },
+                    x = size.width / 2f + (if (isLtr) offsetFromCenter else -offsetFromCenter) + panelOffset,
                     y = size.height / 2f,
                 )
             },
+            radius = { highlightRadiusPx },
         )
     }
     val baseHighlight = rememberGravityRotatedHighlight(indicatorSpecular, extraDegrees = -45f)
@@ -374,6 +387,11 @@ private fun FloatingBottomBarImpl(
                     },
                 )
                 .then(
+                    if (transparentBase && isBlurEnabled) {
+                        Modifier.border(1.dp, transparentBorderColor, pillShape)
+                    } else Modifier,
+                )
+                .then(
                     if (isBlurEnabled) {
                         interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
                     } else {
@@ -389,32 +407,52 @@ private fun FloatingBottomBarImpl(
         }
 
         if (isBlurEnabled) {
-            CompositionLocalProvider(
-                LocalFloatingBottomBarTabScale provides { lerp(1f, 1.2f, dampedDragAnimation.pressProgress) },
-                LocalContentColor provides accentColor,
+            // 选中内容层：录制范围四周扩大，避免选中滑块按压放大 + 透镜采样越出录制层时出现黑色空洞；
+            // 用 zero-size layout 溢出居中绘制，不改变底栏自身 64dp 高度。
+            val captureMargin = 32.dp
+            val captureHeight = 128.dp
+            val barWidth = with(density) { totalWidthPx.toDp() }
+            Box(
+                modifier = Modifier
+                    .layout { measurable, _ ->
+                        val marginPx = with(density) { captureMargin.roundToPx() }
+                        val widthPx = with(density) { (barWidth + captureMargin * 2).roundToPx() }.coerceAtLeast(1)
+                        val heightPx = with(density) { captureHeight.roundToPx() }.coerceAtLeast(1)
+                        val placeable = measurable.measure(Constraints.fixed(widthPx, heightPx))
+                        layout(0, 0) {
+                            placeable.place(x = -marginPx, y = -heightPx / 2)
+                        }
+                    }
+                    .clearAndSetSemantics {}
+                    .alpha(0f)
+                    .layerBackdrop(tabsBackdrop)
+                    .graphicsLayer { translationX = panelOffset }
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shape = { pillShape },
+                        effects = {
+                            vibrancy()
+                            blur(4.dp.toPx(), 4.dp.toPx())
+                            lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
+                        },
+                        onDrawSurface = { drawRect(containerColor) },
+                    )
+                    .then(interactiveHighlight.modifier),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier = Modifier
-                        .clearAndSetSemantics {}
-                        .alpha(0f)
-                        .layerBackdrop(tabsBackdrop)
-                        .graphicsLayer { translationX = panelOffset }
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { pillShape },
-                            effects = {
-                                vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
-                                lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
-                            },
-                            onDrawSurface = { drawRect(containerColor) },
-                        )
-                        .then(interactiveHighlight.modifier)
-                        .height(56.dp)
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = content,
-                )
+                CompositionLocalProvider(
+                    LocalFloatingBottomBarTabScale provides { lerp(1f, 1.2f, dampedDragAnimation.pressProgress) },
+                    LocalContentColor provides accentColor,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .width(barWidth)
+                            .height(56.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = content,
+                    )
+                }
             }
         }
 
@@ -440,7 +478,11 @@ private fun FloatingBottomBarImpl(
                                     chromaticAberration = 0.5f,
                                 )
                             },
-                            highlight = { pillHighlight.value.copy(alpha = dampedDragAnimation.pressProgress) },
+                            highlight = {
+                                val progress = dampedDragAnimation.pressProgress
+                                val alpha = if (transparentBase) 0.28f + 0.72f * progress else progress
+                                pillHighlight.value.copy(alpha = alpha)
+                            },
                             layerBlock = {
                                 scaleX = dampedDragAnimation.scaleX
                                 scaleY = dampedDragAnimation.scaleY
@@ -449,13 +491,20 @@ private fun FloatingBottomBarImpl(
                                 scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
                             },
                             onDrawSurface = {
-                                val progress = dampedDragAnimation.pressProgress
-                                drawRect(
-                                    color = if (!isDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
-                                    alpha = 1f - progress,
-                                )
-                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                                if (!transparentBase) {
+                                    val progress = dampedDragAnimation.pressProgress
+                                    drawRect(
+                                        color = if (!isDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
+                                        alpha = 1f - progress,
+                                    )
+                                    drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                                }
                             },
+                        )
+                        .then(
+                            if (transparentBase) {
+                                Modifier.border(1.dp, transparentBorderColor, pillShape)
+                            } else Modifier,
                         )
                         .innerShadow(shape = pillShape) {
                             InnerShadow(

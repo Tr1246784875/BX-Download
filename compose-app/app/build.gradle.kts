@@ -12,8 +12,8 @@ android {
         applicationId = "com.bxdownload.compose"
         minSdk = 26
         targetSdk = 34
-        versionCode = 79
-        versionName = "6.14.8-compose"
+        versionCode = 112
+        versionName = "6.20.15-compose"
     }
 
     sourceSets["main"].apply {
@@ -23,6 +23,17 @@ android {
     sourceSets["test"].apply {
         kotlin.srcDirs("src/test/kotlin")
         java.srcDirs("src/test/java")
+    }
+
+    buildTypes {
+        release {
+            // 发布版沿用 debug 签名证书（SHA-256 88398f27…），可直接覆盖安装旧版、账号与设置都保留。
+            // 不混淆（isMinifyEnabled = false）；非 debuggable 的 release 包让 Compose 运行时与 ART 走正常优化路径，
+            // 冷启动和滑动流畅度明显好于 assembleDebug 出的 debug 包。
+            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
+        }
     }
 
     buildFeatures {
@@ -82,6 +93,8 @@ dependencies {
     implementation("androidx.compose.ui:ui:1.13.0")
     implementation("androidx.compose.foundation:foundation:1.13.0")
     implementation("androidx.compose.animation:animation:1.13.0")
+    // Material 3（原生安卓 / Material You 风格：动态取色、标准控件与系统动效）
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Miuix：弹窗渐进磨砂与 squircleSurface 仍在使用（miuix-blur 仅 Android 13+ 调用，Manifest 已 overrideLibrary）
     implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc06")
@@ -91,6 +104,12 @@ dependencies {
     implementation("io.github.suqi8.coui.kmp:coui-ui:2.1.0")
     implementation("io.github.suqi8.coui.kmp:coui-blur:2.1.0")
     implementation("io.github.suqi8.coui.kmp:coui-squircle:2.1.0")
+    // 官方液态玻璃库（Kyant0/AndroidLiquidGlass 发布的 io.github.kyant0:backdrop）
+    // 按钮玻璃直接调用它的 drawBackdrop / blur / lens / vibrancy / Highlight，不再用 COUI 自写近似。
+    implementation("io.github.kyant0:backdrop:2.0.2") {
+        exclude(group = "org.jetbrains.compose.foundation")
+        exclude(group = "org.jetbrains.compose.ui")
+    }
 
     // Robolectric + Compose UI 测试（仅本地 JVM 单元测试用，不进 APK）
     testImplementation("junit:junit:4.13.2")

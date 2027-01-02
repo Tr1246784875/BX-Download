@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -60,9 +61,10 @@ private const val DOUYIN_PKG = "com.ss.android.ugc.aweme"
 
 /** 关于页：实时 QQ 头像、抖音主页跳转、打赏弹窗、版本与免责说明。 */
 @Composable
-fun AboutScreen(
+internal fun AboutScreen(
     scrollState: LazyListState,
     refreshKey: Int,
+    onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var avatar by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -102,107 +104,86 @@ fun AboutScreen(
         }
 
         SectionLabel(text = "开发者", modifier = Modifier.padding(top = 22.dp).padding(start = 6.dp).padding(bottom = 8.dp))
-        BxCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pressClickable { openDouyinHome(context) },
-        ) {
-            Row(
-                modifier = Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        // 参考图 3：开发者与频道合并为一张分组卡，头像 + 名称/身份在左，主页入口在右，行间细分隔线。
+        BxCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressClickable { openDouyinHome(context) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(BxColors.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val av = avatar
+                        if (av != null) {
+                            Image(
+                                bitmap = av,
+                                contentDescription = "开发者头像",
+                                modifier = Modifier.size(52.dp).clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Tx(text = "半", color = Color.White, size = 20, bold = true)
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                        Tx(text = "半夏", color = BxColors.text, size = 16, bold = true)
+                        Tx(text = "开发者 · BX下载", color = BxColors.text2, size = 11, modifier = Modifier.padding(top = 3.dp))
+                    }
+                    Tx(text = "抖音主页", color = BxColors.text2, size = 13)
+                    Image(
+                        painter = painterResource(R.drawable.ic_chevron_right),
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 4.dp).size(14.dp),
+                        colorFilter = ColorFilter.tint(BxColors.text2),
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .size(58.dp)
-                        .clip(CircleShape)
-                        .background(BxColors.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val av = avatar
-                    if (av != null) {
-                        Image(
-                            bitmap = av,
-                            contentDescription = "开发者头像",
-                            modifier = Modifier.size(58.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } else {
-                        Tx(text = "半", color = Color.White, size = 22, bold = true)
-                    }
-                }
-                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                    Tx(text = "半夏", color = BxColors.text, size = 17, bold = true)
-                    Tx(
-                        text = "抖音号：$DEV_DOUYIN_ID",
-                        color = BxColors.hint,
-                        size = 12,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Tx(text = "抖音主页", color = BxColors.primary, size = 13)
-                    Image(
-                        painter = painterResource(R.drawable.ic_chevron_right),
-                        contentDescription = null,
-                        modifier = Modifier.padding(start = 1.dp).size(14.dp),
-                    )
-                }
-            }
-        }
-
-        // QQ 频道入口（放在作者开发者卡片下方）
-        BxCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp)
-                .pressClickable { openQqChannel(context) },
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_channel_pinellia),
-                    contentDescription = "Pinellia 频道图标",
-                    modifier = Modifier.size(58.dp).clip(RoundedCornerShape(16.dp)),
-                    contentScale = ContentScale.Crop,
+                        .padding(start = 80.dp)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(BxColors.stroke),
                 )
-                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                    Tx(text = "Pinellia", color = BxColors.text, size = 17, bold = true)
-                    Tx(
-                        text = "反馈、建议、更新",
-                        color = BxColors.hint,
-                        size = 12,
-                        modifier = Modifier.padding(top = 4.dp),
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressClickable { openQqChannel(context) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_channel_pinellia),
+                        contentDescription = "Pinellia 频道图标",
+                        modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)),
+                        contentScale = ContentScale.Crop,
                     )
-                    Tx(
-                        text = "频道号：$DEV_QQ_CHANNEL_ID",
-                        color = BxColors.hint,
-                        size = 12,
-                        maxLines = 1,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Tx(text = "进入频道", color = BxColors.primary, size = 13)
+                    Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
+                        Tx(text = "Pinellia", color = BxColors.text, size = 16, bold = true)
+                        Tx(text = "QQ频道 · $DEV_QQ_CHANNEL_ID", color = BxColors.text2, size = 11, modifier = Modifier.padding(top = 3.dp))
+                    }
+                    Tx(text = "进入频道", color = BxColors.text2, size = 13)
                     Image(
                         painter = painterResource(R.drawable.ic_chevron_right),
                         contentDescription = null,
-                        modifier = Modifier.padding(start = 1.dp).size(14.dp),
+                        modifier = Modifier.padding(start = 4.dp).size(14.dp),
+                        colorFilter = ColorFilter.tint(BxColors.text2),
                     )
                 }
             }
         }
 
-        // 界面效果：液态玻璃 / 渐进模糊 两个开关（按机型能力适配：Android 13 以下置灰并标注不支持）
-        SectionLabel(text = "界面效果", modifier = Modifier.padding(top = 20.dp).padding(start = 6.dp).padding(bottom = 8.dp))
-        InterfaceEffectCard()
-
-        // 支持环境 / 离线与隐私
+        // 通用区：支持环境 / 离线与隐私在前，设置入口在后（上下位置互换）
+        SectionLabel(text = "通用", modifier = Modifier.padding(top = 20.dp).padding(start = 6.dp).padding(bottom = 8.dp))
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             BxCard(modifier = Modifier.weight(1f)) {
@@ -241,6 +222,9 @@ fun AboutScreen(
             }
         }
 
+        // 设置入口：点进二级设置页（界面风格 / 主题色 / 深浅模式 / 液态玻璃 / 渐进模糊）
+        SettingsEntryCard(onClick = onOpenSettings, modifier = Modifier.padding(top = 10.dp))
+
         SectionLabel(text = "支持", modifier = Modifier.padding(top = 20.dp).padding(start = 6.dp).padding(bottom = 8.dp))
         BxCard(
             modifier = Modifier
@@ -258,30 +242,16 @@ fun AboutScreen(
                 )
                 Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                     Tx(text = "打赏作者", color = BxColors.text, size = 16, bold = true)
-                    Tx(
-                        text = "请作者喝杯奶茶",
-                        color = BxColors.text2,
-                        size = 12,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
                 }
                 Image(
                     painter = painterResource(R.drawable.ic_chevron_right),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
+                    colorFilter = ColorFilter.tint(BxColors.text2),
                 )
             }
         }
 
-        Spacer(Modifier.height(22.dp))
-        Tx(
-            text = "1.本软件仅供学习交流使用，不可传播\n2.本软件仅可加速下载，不能破解网盘会员，仅能下载你有权下载的资源\n3.部分界面组件与动效参考uiverse-io/galaxy(MIT 协议)并用 Jetpack Compose 重写实现。",
-            color = BxColors.hint,
-            size = 12,
-            textAlign = TextAlign.Center,
-            lineSpacingSp = 5,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        )
     }
 
     if (showDonate) {
@@ -315,7 +285,7 @@ fun AboutScreen(
                     size = 13,
                     textAlign = TextAlign.Center,
                     lineSpacingSp = 4,
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    modifier = Modifier.padding(top = 14.dp),
                 )
             }
         }
@@ -323,68 +293,42 @@ fun AboutScreen(
 }
 
 @Composable
-private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+internal fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Tx(text = text, color = BxColors.text2, size = 13, modifier = modifier)
 }
 
-/** 一行带开关的设置项：整行可点，右侧是 BxSwitch。 */
-/**
- * 关于页「界面效果」卡片：液态玻璃、渐进模糊两个开关，按机型能力适配。
- * supported=false（Android 13 以下，无 RuntimeShader）时两个开关置灰不可拨动，副标题标注「当前机型不支持」，
- * 对应的实际效果已在底栏 / 列表里自动降级为纯色胶囊与顶部渐变淡出。
- */
+/** 关于页「设置」入口卡片：点击切到二级设置页（界面风格 / 液态玻璃 / 渐进模糊）。 */
 @Composable
-internal fun InterfaceEffectCard(supported: Boolean = isBlurEffectsSupported()) {
-    val context = LocalContext.current
-    BxCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
-            EffectSwitchRow(
-                title = "液态玻璃",
-                subtitle = if (supported) "底部导航的毛玻璃、透镜高光与回弹动效；关闭后变成纯色胶囊，更省电"
-                else "当前机型不支持（需 Android 13 及以上），已自动使用纯色胶囊",
-                checked = supported && UiSettings.liquidGlass,
-                enabled = supported,
-                onCheckedChange = { UiSettings.setLiquidGlass(context, it) },
-            )
-            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(BxColors.stroke))
-            EffectSwitchRow(
-                title = "渐进模糊",
-                subtitle = if (supported) "列表滚到顶部时边缘出现的渐进模糊；关闭后不再挂模糊层，更流畅"
-                else "当前机型不支持（需 Android 13 及以上），已自动使用顶部渐变淡出",
-                checked = supported && UiSettings.edgeBlur,
-                enabled = supported,
-                onCheckedChange = { UiSettings.setEdgeBlur(context, it) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun EffectSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
+internal fun SettingsEntryCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    BxCard(
+        modifier = modifier
             .fillMaxWidth()
-            .then(if (enabled) Modifier.pressClickable { onCheckedChange(!checked) } else Modifier)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .pressClickable { onClick() },
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Tx(text = title, color = if (enabled) BxColors.text else BxColors.hint, size = 15, bold = true)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_settings),
+                contentDescription = "设置",
+                modifier = Modifier.size(26.dp),
+                colorFilter = ColorFilter.tint(BxColors.primary),
+            )
             Tx(
-                text = subtitle,
-                color = BxColors.hint,
-                size = 11,
-                lineSpacingSp = 2,
-                modifier = Modifier.padding(top = 3.dp),
+                text = "设置",
+                color = BxColors.text,
+                size = 16,
+                bold = true,
+                modifier = Modifier.weight(1f).padding(start = 12.dp),
+            )
+            Image(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                colorFilter = ColorFilter.tint(BxColors.text2),
             )
         }
-        BxSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 

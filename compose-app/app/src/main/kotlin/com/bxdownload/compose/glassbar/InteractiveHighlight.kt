@@ -15,7 +15,9 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import io.github.suqi8.coui.kmp.blur.RuntimeShader
 import io.github.suqi8.coui.kmp.blur.asBrush
@@ -24,25 +26,32 @@ import io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported
 internal class InteractiveHighlight(
     private val animationScope: CoroutineScope,
     private val position: (size: Size, offset: Offset) -> Offset = { _, offset -> offset },
+    private val radius: (size: Size) -> Float = { it.minDimension * 1.2f },
 ) {
     private val pressProgressAnimationSpec = spring(0.5f, 300f, 0.001f)
     private val positionAnimationSpec = spring(0.5f, 300f, Offset.VisibilityThreshold)
     private val pressProgressAnimation = Animatable(0f, 0.001f)
     private val positionAnimation = Animatable(Offset.Zero, Offset.VectorConverter, Offset.VisibilityThreshold)
+    private val currentPosition = mutableStateOf(Offset.Zero)
+    private var pressJob: Job? = null
+    private var positionJob: Job? = null
     private var startPosition = Offset.Zero
     private val spotShader = if (isRuntimeShaderSupported()) RuntimeShader(SPOT_SHADER) else null
+
+    val pressProgress: Float get() = pressProgressAnimation.value
+    val offset: Offset get() = currentPosition.value - startPosition
 
     val modifier: Modifier = Modifier.drawWithContent {
         val progress = pressProgressAnimation.value
         if (progress > 0f) {
             drawRect(Color.White.copy(alpha = 0.06f * progress), blendMode = BlendMode.Plus)
-            val rawPosition = position(size, positionAnimation.value)
+            val rawPosition = position(size, currentPosition.value)
             val center = Offset(rawPosition.x.coerceIn(0f, size.width), rawPosition.y.coerceIn(0f, size.height))
-            val radius = (size.minDimension * 1.2f).coerceAtLeast(1f)
+            val spotRadius = radius(size).coerceAtLeast(1f)
             val spotColor = Color.White.copy(alpha = 0.12f * progress)
             if (spotShader != null) {
                 spotShader.setColorUniform("color", spotColor)
-                spotShader.setFloatUniform("radius", radius)
+                spotShader.setFloatUniform("radius", spotRadius)
                 spotShader.setFloatUniform("position", center.x, center.y)
                 drawRect(spotShader.asBrush(), blendMode = BlendMode.Plus)
             } else {
@@ -52,7 +61,7 @@ internal class InteractiveHighlight(
                         0.5f to spotColor,
                         1f to Color.Transparent,
                         center = center,
-                        radius = radius,
+                        radius = spotRadius,
                     ),
                     blendMode = BlendMode.Plus,
                 )
@@ -65,22 +74,32 @@ internal class InteractiveHighlight(
         inspectDragGestures(
             onDragStart = { down ->
                 startPosition = down.position
-                animationScope.launch {
-                    launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-                    launch { positionAnimation.snapTo(startPosition) }
+                currentPosition.value = down.position
+                pressJob?.cancel()
+                positionJob?.cancel()
+                pressJob = animationScope.launch {
+                    pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec)
                 }
             },
             onDragEnd = { release() },
             onDragCancel = { release() },
         ) { change, _ ->
-            animationScope.launch { positionAnimation.snapTo(change.position) }
+            // 跟手时直接写状态，不再为每个 move 事件创建协程。
+            currentPosition.value = change.position
         }
     }
 
     private fun release() {
-        animationScope.launch {
-            launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
-            launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
+        pressJob?.cancel()
+        positionJob?.cancel()
+        pressJob = animationScope.launch {
+            pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec)
+        }
+        positionJob = animationScope.launch {
+            positionAnimation.snapTo(currentPosition.value)
+            positionAnimation.animateTo(startPosition, positionAnimationSpec) {
+                currentPosition.value = value
+            }
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.bxdownload.compose
 
+
+import com.bxdownload.compose.glassbar.GlassButton
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -112,7 +114,7 @@ fun DownloadScreen(
         if (TaskState.tasks.isEmpty()) {
             BxCard(modifier = Modifier.fillMaxWidth()) {
                 Tx(
-                    text = "还没有任务\n在「链接」页粘贴直链解析，或去「网盘」页选文件下载",
+                    text = "还没有任务",
                     color = BxColors.hint,
                     size = 13,
                     textAlign = TextAlign.Center,
@@ -241,7 +243,7 @@ private fun detailsText(t: DownloadTask): String = buildString {
 }
 
 /** 给 intent 挂上临时读权限（flag + ClipData），并对每个能处理它的 App 显式授权一次。 */
-private fun withReadGrant(context: Context, intent: Intent, uri: Uri): Intent {
+internal fun withReadGrant(context: Context, intent: Intent, uri: Uri): Intent {
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     // 给 intent 加上 ClipData，确保读权限授权能覆盖到 data URI（部分系统/接收方只认 ClipData 上的授权）
     intent.clipData = ClipData.newRawUri("", uri)
@@ -402,11 +404,11 @@ private fun TaskCard(
     when {
         done -> {
             stateText = if (task.exporting) "正在保存…" else "✓ 已完成"
-            stateColor = BxColors.ok
+            stateColor = if (UiSettings.nativeStyle) BxColors.primary else BxColors.ok
         }
         st == DownloadTask.ERROR -> {
             stateText = "✗ 出错"
-            stateColor = BxColors.err
+            stateColor = if (UiSettings.nativeStyle) BxColors.primary else BxColors.err
         }
         st == DownloadTask.DOWNLOADING -> {
             stateText = "下载中"
@@ -414,7 +416,7 @@ private fun TaskCard(
         }
         st == DownloadTask.PAUSED -> {
             stateText = "已暂停"
-            stateColor = BxColors.warn
+            stateColor = if (UiSettings.nativeStyle) BxColors.primary else BxColors.warn
         }
         st == DownloadTask.PROBING -> {
             stateText = "解析中…"
@@ -455,7 +457,7 @@ private fun TaskCard(
                         modifier = Modifier
                             .padding(end = 6.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF1B2333))
+                            .background(BxColors.surface2)
                             .padding(horizontal = 7.dp, vertical = 1.dp),
                     ) {
                         Tx(text = sourceShort, color = BxColors.text2, size = 10)
@@ -630,26 +632,12 @@ private fun ConnBox(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val scale = remember { Animatable(1f) }
-    val shape = RoundedCornerShape(9.dp)
-    Box(
-        modifier = modifier
-            .height(40.dp)
-            .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
-            }
-            .clickFlat {
-                onClick()
-                scope.launch {
-                    scale.animateTo(1.04f, tween(100, easing = decelEasing(1f)))
-                    scale.animateTo(1f, tween(170, easing = decelEasing(1f)))
-                }
-            }
-            .clip(shape)
-            .background(if (selected) Color(0xFF2B3B54) else Color(0xFF2C2C2E)),
-        contentAlignment = Alignment.Center,
+    GlassButton(
+        onClick = onClick,
+        tint = if (selected) BxColors.primary else BxColors.text2,
+        shape = RoundedCornerShape(12.dp),
+        contentPaddingH = 0.dp,
+        modifier = modifier.height(40.dp),
     ) {
         Tx(text = label, color = if (selected) BxColors.primary else BxColors.text, size = 13, bold = true)
     }
@@ -682,7 +670,7 @@ fun HistoryDialog(
     if (list.isEmpty()) {
         BxDialog(
             title = "下载历史",
-            message = "还没有下载记录。\n点「开始解析」或网盘文件「下载」后，记录会出现在这里，点一条可把链接重新填回输入框。",
+            message = "还没有下载记录。",
             positiveText = "知道了",
             onDismiss = onDismiss,
         )
@@ -740,24 +728,23 @@ fun HistoryDialog(
                     }
                 }
             }
-            val clearShape = RoundedCornerShape(9.dp)
-            Box(
+            GlassButton(
+                onClick = {
+                    if (clearSignal == 0) {
+                        onCleared()
+                        // 触发 BxDialog 完整退场动画（缩放 + 淡出 + 模糊反向），动画结束后再真正关闭弹窗
+                        clearSignal++
+                    }
+                },
+                tint = if (UiSettings.nativeStyle) BxColors.primary else BxColors.err,
+                shape = RoundedCornerShape(14.dp),
+                contentPaddingH = 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp)
-                    .pressClickable {
-                        if (clearSignal == 0) {
-                            onCleared()
-                            // 触发 BxDialog 完整退场动画（缩放 + 淡出 + 模糊反向），动画结束后再真正关闭弹窗
-                            clearSignal++
-                        }
-                    }
-                    .clip(clearShape)
-                    .background(BxColors.buttonBg)
-                    .padding(top = 10.dp, bottom = 6.dp),
-                contentAlignment = Alignment.Center,
+                    .height(38.dp),
             ) {
-                Tx(text = "清空下载历史", color = BxColors.err, size = 13)
+                Tx(text = "清空下载历史", color = if (UiSettings.nativeStyle) BxColors.primary else BxColors.err, size = 13, maxLines = 1)
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.bxdownload.compose
 
+
+import com.bxdownload.compose.glassbar.GlassButton
 import android.content.Context
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
@@ -90,17 +92,12 @@ fun StartupDisclaimerDialog(
                 )
                 Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                     Tx(text = "更新渠道：QQ频道「Pinellia」", color = BxColors.text, size = 14, bold = true)
-                    Tx(
-                        text = "频道号：$DEV_QQ_CHANNEL_ID · 点击进入频道",
-                        color = BxColors.hint,
-                        size = 11,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
                 }
                 Image(
                     painter = painterResource(R.drawable.ic_chevron_right),
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(BxColors.text2),
                 )
             }
 
@@ -127,23 +124,28 @@ fun StartupDisclaimerDialog(
                     )
                     Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
                         Tx(text = "赞助作者", color = BxColors.text, size = 14, bold = true)
+                        Tx(text = "请作者喝杯奶茶", color = BxColors.hint, size = 11, modifier = Modifier.padding(top = 1.dp))
+                    }
+                    GlassButton(
+                        onClick = { donateOpen = !donateOpen },
+                        tint = BxColors.primary,
+                        shape = RoundedCornerShape(999.dp),
+                        contentPaddingH = 10.dp,
+                        modifier = Modifier.height(28.dp),
+                    ) {
                         Tx(
-                            text = "请作者喝杯奶茶",
-                            color = BxColors.hint,
-                            size = 11,
-                            modifier = Modifier.padding(top = 2.dp),
+                            text = if (donateOpen) "收起" else "展开",
+                            color = BxColors.primary,
+                            size = 12,
+                            bold = true,
+                            maxLines = 1,
                         )
                     }
-                    Tx(
-                        text = if (donateOpen) "收起" else "展开",
-                        color = BxColors.primary,
-                        size = 12,
-                    )
                 }
                 if (donateOpen) {
-                    Box(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        contentAlignment = Alignment.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
                             modifier = Modifier
@@ -160,15 +162,15 @@ fun StartupDisclaimerDialog(
                                 contentScale = ContentScale.Fit,
                             )
                         }
+                        Tx(
+                            text = "如果感觉软件做的还不错，可以请作者喝杯奶茶，这是作者继续创作的动力，感谢您的喜欢",
+                            color = BxColors.text2,
+                            size = 12,
+                            textAlign = TextAlign.Center,
+                            lineSpacingSp = 3,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
                     }
-                    Tx(
-                        text = "如果感觉软件做的还不错，可以请作者喝杯奶茶，这是作者继续创作的动力，感谢您的喜欢",
-                        color = BxColors.text2,
-                        size = 12,
-                        textAlign = TextAlign.Center,
-                        lineSpacingSp = 3,
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    )
                 }
             }
         }

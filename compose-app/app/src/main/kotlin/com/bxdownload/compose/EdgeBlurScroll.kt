@@ -49,8 +49,8 @@ fun EdgeBlurLazyColumn(
 ) {
     // 空间渐变模糊需要 Android 13（API 33）+ RuntimeShader；低版本完全不挂 blur 修饰符
     val blurSupported = remember { isBlurEffectsSupported() }
-    // 关于页「渐进模糊」开关：关掉后列表不挂任何渐变/模糊层
-    val edgeBlurOn = UiSettings.edgeBlur
+    // 关于页「渐进模糊」开关：关掉后列表不挂任何渐变/模糊层；原生安卓风格不启用渐进模糊（顶栏为不透明纯色，不挂模糊层）
+    val edgeBlurOn = UiSettings.edgeBlur && !UiSettings.nativeStyle
     // 只在列表离开顶部后才启用顶部模糊：静止在顶部时省去整屏着色器 pass
     val scrolled by remember { derivedStateOf { state.firstVisibleItemScrollOffset > 0 } }
     val blurModifier = remember(blurSupported) {
@@ -78,9 +78,11 @@ fun EdgeBlurLazyColumn(
     val layoutDir = LocalLayoutDirection.current
     val statusTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val navBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    // 原生安卓风格顶栏更紧凑（约 62dp），默认液态玻璃顶栏 84dp，列表顶部留白跟随顶栏高度
+    val topSpace = if (UiSettings.nativeStyle) 62.dp else 84.dp
     val effectivePadding = PaddingValues(
         start = contentPadding.calculateStartPadding(layoutDir),
-        top = contentPadding.calculateTopPadding() + statusTop + 84.dp,
+        top = contentPadding.calculateTopPadding() + statusTop + topSpace,
         end = contentPadding.calculateEndPadding(layoutDir),
         bottom = contentPadding.calculateBottomPadding() + navBottom,
     )

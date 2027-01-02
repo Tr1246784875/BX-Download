@@ -1,5 +1,7 @@
 package com.bxdownload.compose
 
+
+import com.bxdownload.compose.glassbar.GlassButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -75,7 +77,7 @@ internal fun toggledActive(activeId: String?, clickedId: String): String? =
 private class DriveUi(val drive: CloudDrive) {
     var loggedIn by mutableStateOf(false)
     var status by mutableStateOf("未登录")
-    var quotaText by mutableStateOf("未登录 · 点卡片登录后可查看剩余空间和文件")
+    var quotaText by mutableStateOf("未登录")
     var quotaWarn by mutableStateOf(false)
     var quotaTotal by mutableStateOf(0L)
     var quotaUsed by mutableStateOf(0L)
@@ -126,7 +128,7 @@ fun CloudScreen(
         ui.loggedIn = logged
         if (!logged) {
             ui.status = "未登录"
-            ui.quotaText = "未登录 · 点卡片登录后可查看剩余空间和文件"
+            ui.quotaText = "未登录"
             ui.quotaWarn = false
             ui.showQuotaBar = false
             ui.files = emptyList()
@@ -157,8 +159,8 @@ fun CloudScreen(
                     ui.quotaUsed = q.used
                     ui.showQuotaBar = permille > 0
                     ui.quotaColor = when {
-                        pct >= 90 -> BxColors.err
-                        pct >= 75 -> BxColors.warn
+                        pct >= 90 -> if (UiSettings.nativeStyle) BxColors.primary else BxColors.err
+                        pct >= 75 -> if (UiSettings.nativeStyle) BxColors.primary else BxColors.warn
                         else -> BxColors.primary
                     }
                     ui.quotaText = "已用 ${Util.humanSize(q.used)} / 共 ${Util.humanSize(q.total)} · 剩余 ${Util.humanSize(q.free())}"
@@ -333,7 +335,8 @@ fun CloudScreen(
         Spacer(Modifier.height(2.dp))
         states.forEach { ui ->
             val d = ui.drive
-            val accent = Color(d.accent())
+            // 原生安卓风格不要多色文字：所有网盘统一使用当前主题色（单色），默认风格保留各网盘品牌色
+            val accent = if (UiSettings.nativeStyle) BxColors.primary else Color(d.accent())
             key(d.id()) {
                 AccountShell(
                     active = activeId == d.id(),
@@ -408,19 +411,21 @@ fun CloudScreen(
                         ) {
                             Tx(
                                 text = ui.quotaText,
-                                color = if (ui.quotaWarn) BxColors.warn else BxColors.text2,
+                                color = if (ui.quotaWarn && !UiSettings.nativeStyle) BxColors.warn else BxColors.text2,
                                 size = 12,
                                 lineSpacingSp = 2,
                                 modifier = Modifier.weight(1f),
                             )
                             if (ui.loggedIn) {
-                                Box(
-                                    modifier = Modifier
-                                        .pressClickable {
-                                            refreshQuota(ui)
-                                            if (activeId == d.id()) loadFiles(ui)
-                                        }
-                                        .padding(start = 10.dp, top = 4.dp, end = 2.dp, bottom = 4.dp),
+                                GlassButton(
+                                    onClick = {
+                                        refreshQuota(ui)
+                                        if (activeId == d.id()) loadFiles(ui)
+                                    },
+                                    tint = accent,
+                                    shape = RoundedCornerShape(999.dp),
+                                    contentPaddingH = 9.dp,
+                                    modifier = Modifier.padding(start = 6.dp).height(28.dp),
                                 ) {
                                     Tx(text = "↻ 刷新", color = accent, size = 12, maxLines = 1)
                                 }
@@ -552,13 +557,6 @@ fun CloudScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
-        Tx(
-            text = "其他云盘（阿里云盘、天翼云盘、123 云盘等）：把它们的直链 / thunder:// 链接粘贴到「链接」页即可，支持多线程加速下载。\n网盘文件列表与直链来自各网盘网页版接口，若官方调整接口或限制下载，App 会直接提示原因；不会破解会员限速。",
-            color = BxColors.hint,
-            size = 11,
-            lineSpacingSp = 3,
-        )
     }
 
     tip?.let { (title, msg) ->
